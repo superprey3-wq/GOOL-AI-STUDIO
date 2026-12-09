@@ -24,7 +24,7 @@ def status():
         now = job.get("finished_at") or time.monotonic()
         return {**job, "log": list(job["log"]), "elapsed_seconds": int(now - job["started_at"]) if job.get("started_at") is not None else None, "stage_seconds": int(now - job["stage_at"]) if job.get("stage_at") is not None else None}
 
-def run_episode(episode, ident, review=False, resume=False, aspect="9:16"):
+def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro=True):
     out = ROOT / "outputs" / ("gool_" + ident)
     env = os.environ.copy()
     env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
@@ -49,6 +49,7 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16"):
                 story_path = out / "story.json"
                 story = json.loads(story_path.read_text(encoding="utf-8"))
                 story["aspect_ratio"] = aspect
+                story["gool_intro"] = intro and episode == "archive13"
                 story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             if review and stage == "keyframes":
                 with lock:
@@ -56,6 +57,9 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16"):
                 return
         if not (out / "final.mp4").is_file():
             raise RuntimeError("Final MP4 missing")
+        story = json.loads((out / "story.json").read_text(encoding="utf-8"))
+        if story.get("gool_intro"):
+            subprocess.run([sys.executable, "-c", "from pathlib import Path; from gool.series_intro import prepend_archive_intro; import sys; prepend_archive_intro(Path(sys.argv[1]))", str(out / "final.mp4")], cwd=ROOT, env=env, check=True)
         with lock:
             job.update(status="done", progress=100, finished_at=time.monotonic())
     except Exception as exc:
@@ -64,7 +68,7 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16"):
             job["log"].append(str(exc))
 
 @router.post("/start/{episode}")
-def start(episode: str, review: bool = False, aspect: str = "9:16"):
+def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool = True):
     if aspect not in ("9:16", "16:9", "1:1"):
         raise HTTPException(400, "Unsupported aspect ratio")
     if episode not in EPISODES:
@@ -74,7 +78,7 @@ def start(episode: str, review: bool = False, aspect: str = "9:16"):
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
         job.update(status="running", stage="audio", progress=0, log=[], id=ident, episode=episode, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
-    threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect), daemon=True).start()
+    threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect, intro), daemon=True).start()
     return status()
 
 @router.post("/approve-test-refs")
