@@ -125,9 +125,12 @@ def install_pytorch(gpu_info: dict) -> bool:
 
     emit("pytorch", "running", "Installing PyTorch...", detail)
     cmd = [str(python), "-m", "pip", "install", "--quiet",
-           "--upgrade", "torch", "torchvision", "torchaudio"]
+           "--upgrade"]
+    tag = "+cu128" if require_cuda else "+cpu"
+    cmd += ["torch==2.11.0" + tag, "torchvision==0.26.0" + tag,
+            "torchaudio==2.11.0" + tag]
     if require_cuda:
-        cmd += ["--index-url", "https://download.pytorch.org/whl/cu121"]
+        cmd += ["--index-url", "https://download.pytorch.org/whl/cu128"]
     else:
         cmd += ["--index-url", "https://download.pytorch.org/whl/cpu"]
     if not run_cmd(cmd, "pytorch"):
@@ -145,15 +148,6 @@ def install_pytorch(gpu_info: dict) -> bool:
 def install_deps() -> bool:
     python = get_venv_python()
 
-    # Quick check — if fastapi already present, skip
-    result = subprocess.run(
-        [str(python), "-c", "import fastapi"],
-        capture_output=True, text=True,
-    )
-    if result.returncode == 0:
-        emit("deps", "skip", "Backend dependencies already installed")
-        return True
-
     emit("deps", "running", "Installing backend dependencies...",
          "fastapi, uvicorn, sqlalchemy, kokoro, soundfile, psutil, requests")
 
@@ -167,6 +161,9 @@ def install_deps() -> bool:
     if not ok:
         emit("deps", "error", "Dependency installation failed",
              "Check your internet connection and try again")
+        return False
+    if not run_cmd([str(python), "-m", "pip", "check"], "deps"):
+        emit("deps", "error", "Dependency conflicts detected")
         return False
     emit("deps", "done", "Backend dependencies installed ✓")
     return True
@@ -322,7 +319,7 @@ def ensure_llm(gpu_info: dict) -> bool:
         return True
     emit("llm", "error", f"Failed to pull {model}",
          "Run 'ollama pull gemma3:4b' manually after setup")
-    return True  # non-fatal
+    return False  # failed required setup step
 
 
 # ── Step 8: ComfyUI ───────────────────────────────────────────────────────────
@@ -334,8 +331,7 @@ def ensure_comfyui() -> bool:
     ]
     for c in candidates:
         if (c / "main.py").exists():
-            emit("comfyui", "skip", f"ComfyUI found: {c}")
-            return True
+            return install_comfy_requirements(c)
 
     emit("comfyui", "running", "Installing ComfyUI...",
          "Cloning repository (~50 MB) + installing requirements")
@@ -358,20 +354,20 @@ def ensure_comfyui() -> bool:
              "Check internet connection or clone manually to app/runtime/comfyui/")
         return False
 
-    # Install ComfyUI requirements into our venv
-    python = get_venv_python()
-    emit("comfyui", "running", "Installing ComfyUI requirements (~10 min on first run)...")
-    req_file = dest / "requirements.txt"
-    if req_file.exists():
-        ok = run_cmd(
-            [str(python), "-m", "pip", "install", "--quiet", "-r", str(req_file)],
-            "comfyui",
-        )
+    return install_comfy_requirements(dest)
 
-        if not ok:
-            emit("comfyui", "error", "ComfyUI requirements installation failed")
-            return False
-    emit("comfyui", "done", "ComfyUI installed ✓")
+
+def install_comfy_requirements(dest: Path) -> bool:
+    req_file = dest / "requirements.txt"
+    if not req_file.is_file():
+        emit("comfyui", "error", "ComfyUI requirements.txt missing")
+        return False
+    python = get_venv_python()
+    if not run_cmd([str(python), "-m", "pip", "install", "--quiet",
+                    "-r", str(req_file)], "comfyui"):
+        emit("comfyui", "error", "ComfyUI requirements installation failed")
+        return False
+    emit("comfyui", "done", "ComfyUI dependencies installed")
     return True
 
 
@@ -496,9 +492,15 @@ def main():
     for fn, pct in steps:
         ok = fn()
         emit_progress(pct)
-        if not ok and pct <= 55:  # early critical steps
+        if not ok:
             print(json.dumps({"step": "fatal", "message": "Setup failed at a critical step. See errors above."}), flush=True)
             sys.exit(1)
+
+    ready, detail = probe_pytorch(get_venv_python(), gpu_info["has_gpu"])
+    if not ready or not run_cmd([str(get_venv_python()), "-m", "pip", "check"], "deps"):
+        emit("deps", "error", "Final environment verification failed", detail)
+        print(json.dumps({"step": "fatal", "message": "Final environment verification failed"}), flush=True)
+        sys.exit(1)
 
     print(json.dumps({"step": "complete", "message": "Setup complete — launching AI Video Studio"}), flush=True)
 
