@@ -171,12 +171,19 @@ def stage_refs(story, out: Path, only=None, **_):
     if story["consistency"] == "none" or not story["characters"]:
         return
     from app.backend.pipeline.image_client import ImageClient
-    comfy()
-    img = ImageClient("schnell")
+    img = None
     for key, ch in story["characters"].items():
         dest = out / "refs" / f"{key}.png"
+        if story.get("gool_audio"):
+            from gool.reference_library import stage_approved
+            if stage_approved(key, dest):
+                log(f"  ref {key}: approved local image")
+                continue
         if dest.exists():
             continue
+        if img is None:
+            comfy()
+            img = ImageClient("schnell")
         prompt = (f"character reference sheet, single full-body view of {ch['description']}, "
                   f"standing, facing the camera, neutral pose, plain soft light background, "
                   f"{story['style']}")
