@@ -31,5 +31,25 @@ class TorchReadinessTests(unittest.TestCase):
         run.assert_not_called()
 
 
+class DependencyTests(unittest.TestCase):
+    @patch("installer.bootstrap.run_cmd", side_effect=[True, True, False])
+    def test_dependency_conflict(self, run):
+        self.assertFalse(bootstrap.install_deps())
+
+    @patch("installer.bootstrap.run_cmd")
+    def test_missing_comfy_requirements(self, run):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertFalse(bootstrap.install_comfy_requirements(Path(directory)))
+        run.assert_not_called()
+
+    @patch("installer.bootstrap.run_cmd", return_value=False)
+    @patch("installer.bootstrap.probe_pytorch", return_value=(False, "missing"))
+    def test_cuda_index(self, probe, run):
+        self.assertFalse(bootstrap.install_pytorch({"has_gpu": True}))
+        self.assertIn("torch==2.11.0+cu128", run.call_args.args[0])
+        self.assertIn("https://download.pytorch.org/whl/cu128", run.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
