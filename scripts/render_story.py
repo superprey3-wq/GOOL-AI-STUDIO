@@ -102,6 +102,15 @@ def cast_of(scene: dict, story: dict) -> list[str]:
     return [k for k in story["characters"] if "{" + k + "}" in scene["prompt"]]
 
 
+def cast_guard(cast, story):
+    if not cast:
+        return ". Object or environment shot, no visible people, faces or characters."
+    descriptions = "; ".join(story["characters"][key]["description"] for key in cast)
+    return (f". Exactly {len(cast)} distinct anthropomorphic animal character(s): {descriptions}. "
+            "One head per character, anatomically coherent animal faces, no human faces, "
+            "no duplicate characters, no floating heads, no foreground face overlays.")
+
+
 def comfy():
     from app.backend.services import comfyui_manager
     if not comfyui_manager.start():
@@ -208,6 +217,8 @@ def stage_keyframes(story, out: Path, only=None, **_):
             continue
         cast = cast_of(sc, story)
         scene_text = fill(sc.get("keyframe", sc["prompt"]), story)
+        if story.get("gool_audio"):
+            scene_text += cast_guard(cast, story)
         use = "kontext" if (mode == "kontext" and cast) else "schnell"
         client = clients.setdefault(use, ImageClient(use))
         seed = int(sc.get("keyframe_seed", 2000 + i))  # change it to re-roll one bad keyframe
@@ -220,6 +231,12 @@ def stage_keyframes(story, out: Path, only=None, **_):
                             reference=out / "refs" / f"{cast[0]}.png")
         else:
             client.generate(f"{scene_text}, {story['style']}", dest, w, h, seed=seed)
+        # Invalidate downstream renders when a keyframe changes.
+        for j in range(i, len(story["scenes"]) + 1):
+            if j != i and not story["scenes"][j-1].get("continue", story.get("continue_from_previous", False)):
+                break
+            for folder in ("clips", "smooth"):
+                (out / folder / f"{j:02d}.mp4").unlink(missing_ok=True)
         log(f"  keyframe {i:02d} ({use}{', ' + cast[0] if use == 'kontext' else ''}): "
             f"{time.time() - t0:.0f}s")
 
@@ -241,6 +258,9 @@ def stage_clips(story, out: Path, only=None, steps=20, **_):
         if not wanted(i, dest, only):
             continue
         prompt = fill(sc["prompt"], story) + ", " + story["style"]
+        if story.get("gool_audio"):
+            prompt += cast_guard(cast_of(sc, story), story)
+            prompt += " Preserve the starting image identities, clothing and character count throughout the shot."
         start = None
         if sc.get("continue", story.get("continue_from_previous", False)) and i > 1:
             prev = out / "clips" / f"{i - 1:02d}.mp4"
