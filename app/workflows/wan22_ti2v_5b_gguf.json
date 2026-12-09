@@ -47,7 +47,7 @@
       "seed": 0,
       "steps": 20,
       "cfg": 5.0,
-      "sampler_name": "uni_pc",
+      "sampler_name": "euler",
       "scheduler": "simple",
       "denoise": 1.0
     },
@@ -65,7 +65,7 @@
   },
   "save": {
     "class_type": "SaveVideo",
-    "inputs": { "video": ["video", 0], "filename_prefix": "aivs/scene", "format": "mp4" },
+    "inputs": { "video": ["video", 0], "filename_prefix": "aivs/scene", "format": "mp4", "codec": "h264" },
     "_meta": { "title": "Save MP4" }
   }
 }
