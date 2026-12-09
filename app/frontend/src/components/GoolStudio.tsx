@@ -13,6 +13,7 @@ export default function GoolStudio() {
   const [approved, setApproved] = useState(false)
   const [review, setReview] = useState(true)
   const [aspect, setAspect] = useState('9:16')
+  const [intro, setIntro] = useState(true)
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
   useEffect(() => {
@@ -60,6 +61,7 @@ export default function GoolStudio() {
         <option value="1:1">1:1 — квадрат (1080 × 1080)</option>
       </select>
     </label>
+    {episode === 'archive13' && <label className="flex gap-2 items-center"><input type="checkbox" checked={intro} disabled={disabled} onChange={e => setIntro(e.target.checked)}/>Заставка «Архив 13» (5 секунд)</label>}
     <label className="flex gap-2 items-center"><input type="checkbox" checked={review} disabled={disabled} onChange={e => setReview(e.target.checked)}/>Режиссёрский режим — проверить кадры перед анимацией</label>
     <select className="bg-bg-surface border border-border-subtle rounded p-2" value={episode} onChange={e => setEpisode(e.target.value)} disabled={disabled}>
       <option value="archive13">Архив 13 — серия 1, часть 1</option>
@@ -67,7 +69,7 @@ export default function GoolStudio() {
     </select>
     <div className="flex flex-wrap gap-3">
       <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>
-      <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review + '&aspect=' + encodeURIComponent(aspect))}>Создать мультфильм</button>
+      <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review + '&aspect=' + encodeURIComponent(aspect) + '&intro=' + intro)}>Создать мультфильм</button>
     </div>
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
     {error && <p className="text-red-400 break-words">{error}</p>}
