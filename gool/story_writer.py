@@ -18,11 +18,11 @@ def draft(series, seconds, idea=""):
         raise ValueError("Invalid series or duration")
     canon = json.loads((ROOT / "gool/episodes" / CANON[series]).read_text(encoding="utf-8"))
     memory = read_memory(series)
-    other = {key: read_memory(key)[-10:] for key in CANON if key != series}
+    other = {key: [{"title": x["title"], "summary": x.get("summary","")} for x in read_memory(key)] for key in CANON if key != series}
     count = math.ceil(seconds / 4)
     prompt = f"""Write a new episode of this Russian animated series.
 Canonical episode and JSON schema: {json.dumps(canon, ensure_ascii=False)}
-Approved previous episodes: {json.dumps(memory[-20:], ensure_ascii=False)}
+Approved previous episodes: {json.dumps([{"id": x["id"], "title": x["title"], "summary": x.get("summary","")} for x in memory], ensure_ascii=False)}
 Other series continuity: {json.dumps(other, ensure_ascii=False)}
 User direction: {idea}
 Target duration excluding intro: {seconds} seconds. Plan approximately {count} shots,
@@ -48,7 +48,15 @@ Each scene must contain cast, prompt, lines. Do not invent new audio asset IDs."
         for line in sc["lines"]:
             if "asset" in line or line.get("speaker") not in allowed | {"narrator","radio"} or not isinstance(line.get("text"),str):
                 raise ValueError("Invalid dialogue")
+    if not isinstance(result.get("title"), str) or not result["title"].strip():
+        raise ValueError("Missing episode title")
+    if not isinstance(result.get("continuity_summary"), str) or not result["continuity_summary"].strip():
+        raise ValueError("Missing continuity summary")
+    if not max(1, math.ceil(seconds/6)) <= len(result["scenes"]) <= math.ceil(seconds/2):
+        raise ValueError("Scene count incompatible with requested duration; regenerate script")
+    from gool.compile_episode import compile_episode, read_json
     result.update(id=series+"_"+uuid.uuid4().hex, series=series, target_seconds=seconds)
+    compile_episode(read_json(ROOT / "gool/canon.json"), result)
     return result
 
 def approve(story):
