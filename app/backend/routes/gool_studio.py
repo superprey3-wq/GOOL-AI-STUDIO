@@ -162,6 +162,60 @@ def resume(intro: bool | None = None):
     threading.Thread(target=run_episode, args=(episode, ident, False, True), daemon=True).start()
     return status()
 
+@router.post("/frames/{number}/repair")
+def repair_frame(number: int, payload: dict = Body(...)):
+    prompt = str(payload.get("prompt", "")).strip()
+    region = payload.get("region")
+    character = payload.get("character")
+    if not prompt or len(prompt)>4000 or character not in (None,"kane","ellis"):
+        raise HTTPException(400,"Invalid repair settings")
+    if not isinstance(region,list) or len(region)!=4 or not all(isinstance(v,(int,float)) and 0<=v<=1 for v in region) or region[2]-region[0]<0.03 or region[3]-region[1]<0.03:
+        raise HTTPException(400,"Select a valid rectangle")
+    with lock:
+        if job["status"]!="review":
+            raise HTTPException(409,"Storyboard not ready")
+        out=ROOT/"outputs"/("gool_"+job["id"])
+        path=out/"story.json"
+        story=json.loads(path.read_text(encoding="utf-8"))
+        frame=out/"keyframes"/f"{number:02d}.png"
+        if not 1<=number<=len(story["scenes"]) or not frame.is_file():
+            raise HTTPException(404,"Frame unavailable")
+        job.update(status="running",stage="keyframes",stage_at=time.monotonic(),frame_error=None)
+        job["log"].append(f"Локальное исправление сцены {number}")
+    def worker():
+        tmp=frame.with_name(frame.stem+"_repair_tmp.png")
+        try:
+            from scripts.render_story import comfy
+            comfy()
+            cmd=[sys.executable,str(ROOT/"scripts/repair_frame.py"),str(frame),str(tmp),"--prompt",prompt,"--region",*map(str,region)]
+            if character: cmd+=["--character",character]
+            result=subprocess.run(cmd,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",timeout=1900)
+            with lock: job["log"].extend(result.stdout.splitlines()[-30:])
+            if result.returncode or not tmp.is_file() or tmp.read_bytes()==frame.read_bytes():
+                raise RuntimeError("Исправление не создало новый кадр")
+            from PIL import Image
+            with Image.open(tmp) as im: im.verify()
+            backup=out/"repair_history"/f"{number:02d}_{uuid.uuid4().hex}.png"
+            backup.parent.mkdir(exist_ok=True)
+            backup.write_bytes(frame.read_bytes())
+            story["scenes"][number-1]["gool_force_keyframe"]=True
+            path.write_text(json.dumps(story,ensure_ascii=False,indent=2),encoding="utf-8")
+            tmp.replace(frame)
+            for j in range(number,len(story["scenes"])+1):
+                if j!=number and not story["scenes"][j-1].get("continue",story.get("continue_from_previous",False)): break
+                for folder in ("clips","smooth"):
+                    (out/folder/f"{j:02d}.mp4").unlink(missing_ok=True)
+            with lock: job["log"].append(f"Сцена {number}: исправление сохранено")
+        except Exception as exc:
+            with lock:
+                job["frame_error"]=str(exc)
+                job["log"].append(str(exc))
+        finally:
+            tmp.unlink(missing_ok=True)
+            with lock: job.update(status="review")
+    threading.Thread(target=worker,daemon=True).start()
+    return status()
+
 @router.post("/frames/{number}/regenerate")
 def regenerate(number: int, prompt: str | None = Body(default=None, embed=True)):
     with lock:
