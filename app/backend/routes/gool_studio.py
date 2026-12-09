@@ -170,12 +170,12 @@ def regenerate(number: int, prompt: str | None = Body(default=None, embed=True))
 def projects():
     result = []
     for out in (ROOT / "outputs").glob("gool_*"):
-        if not out.is_dir() or not (out / "story.json").is_file() or not (out / "final.mp4").is_file():
+        if not out.is_dir() or not (out / "final.mp4").is_file():
             continue
         ident = out.name.removeprefix("gool_")
         if len(ident) != 32 or any(c not in "0123456789abcdef" for c in ident):
             continue
-        result.append({"id": ident, "modified": (out / "final.mp4").stat().st_mtime})
+        result.append({"id": ident, "editable": (out / "story.json").is_file(), "modified": (out / "final.mp4").stat().st_mtime})
     return sorted(result, key=lambda p: p["modified"], reverse=True)
 
 @router.get("/projects/{ident}/video")
@@ -252,3 +252,37 @@ async def replace_frame_image(number: int, data: bytes = Body(media_type="applic
             for folder in ("clips", "smooth"):
                 (out / folder / f"{j:02d}.mp4").unlink(missing_ok=True)
     return {"ok": True}
+
+@router.post("/projects/{ident}/repair")
+def repair_project(ident: str, start: float, end: float, data: bytes = Body(media_type="application/octet-stream")):
+    from gool.repair import replace
+    if len(ident) != 32 or any(c not in "0123456789abcdef" for c in ident):
+        raise HTTPException(404, "Unknown project")
+    source = ROOT / "outputs" / ("gool_" + ident) / "final.mp4"
+    if not source.is_file():
+        raise HTTPException(404, "Video unavailable")
+    if not data or len(data) > 200 * 1024 * 1024:
+        raise HTTPException(400, "Invalid replacement size")
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Another project is active")
+        new_id = uuid.uuid4().hex
+        job.update(status="running", stage="edit", progress=0, log=[], id=new_id,
+                   started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+    def worker():
+        import tempfile
+        try:
+            target = ROOT / "outputs" / ("gool_" + new_id)
+            target.mkdir(parents=True, exist_ok=False)
+            with tempfile.TemporaryDirectory(dir=target) as tmp:
+                clip = Path(tmp) / "replacement.mp4"
+                clip.write_bytes(data)
+                replace(source, target / "final.mp4", [{"start": start, "end": end, "clip": str(clip)}])
+            with lock:
+                job.update(status="done", progress=100, finished_at=time.monotonic())
+        except Exception as exc:
+            with lock:
+                job.update(status="error", finished_at=time.monotonic())
+                job["log"].append(str(exc))
+    threading.Thread(target=worker, daemon=True).start()
+    return status()
