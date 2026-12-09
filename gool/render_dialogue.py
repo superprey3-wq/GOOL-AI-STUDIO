@@ -25,7 +25,7 @@ RATE = 24000
 VOICES = {
     "kane": "ru_alexandr", "ellis": "ru_karina", "max": "ru_igor",
     "leon": "ru_marat", "alisa": "ru_zara", "oliver": "ru_dmitriy",
-    "nika": "ru_albina", "narrator": "ru_anatoliy", "radio": "ru_roman",
+    "nika": "ru_albina", "narrator": "ru_eduard", "radio": "ru_roman",
 }
 MODEL_NAME = "v5_cis_base.pt"
 MODEL_URL = "https://models.silero.ai/models/tts/ru/v5_cis_base.pt"
