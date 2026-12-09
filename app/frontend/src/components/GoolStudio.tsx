@@ -19,8 +19,20 @@ export default function GoolStudio() {
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
   const [descriptions, setDescriptions] = useState<Record<number,string>>({})
-  const [projects, setProjects] = useState<{id:string;modified:number}[]>([])
+  const [projects, setProjects] = useState<{id:string;modified:number;editable?:boolean}[]>([])
   const [selectedProject, setSelectedProject] = useState("")
+  const [repairStart, setRepairStart] = useState("0")
+  const [repairEnd, setRepairEnd] = useState("2")
+  const [replacement, setReplacement] = useState<File | null>(null)
+  async function repairVideo() {
+    if (!replacement || !selectedProject) return
+    setBusy(true); setError("")
+    try {
+      const res = await fetch(BASE + "/projects/" + selectedProject + "/repair?start=" + encodeURIComponent(repairStart) + "&end=" + encodeURIComponent(repairEnd), {method:"POST", headers:{"Content-Type":"application/octet-stream"}, body:replacement})
+      if (!res.ok) throw new Error(await res.text())
+      setJob(await res.json())
+    } catch(e) {setError(String(e))} finally {setBusy(false)}
+  }
   useEffect(() => {
     fetch(BASE + "/projects").then(r => { if (!r.ok) throw new Error("Не удалось открыть библиотеку"); return r.json() }).then(setProjects).catch(e => setError(String(e)))
   }, [job?.status])
@@ -121,7 +133,7 @@ export default function GoolStudio() {
         <option value="">Выберите сохранённый проект</option>
         {projects.map(p => <option key={p.id} value={p.id}>{new Date(p.modified*1000).toLocaleString('ru-RU')} — {p.id.slice(0,8)}</option>)}
       </select>
-      {selectedProject && <><video key={selectedProject} controls className="max-h-96 max-w-full" src={BASE + '/projects/' + selectedProject + '/video'}/><button disabled={disabled} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>Исправить сцены (создать копию)</button></>}
+      {selectedProject && <><video key={selectedProject} controls className="max-h-96 max-w-full" src={BASE + '/projects/' + selectedProject + '/video'}/><button disabled={disabled || !projects.find(p=>p.id===selectedProject)?.editable} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>Исправить сцены (создать копию)</button><div className="space-y-2 border rounded p-3"><h3>GOOL AI REPAIR — заменить фрагмент</h3><label>Начало, сек <input type="number" min="0" step="0.1" value={repairStart} onChange={e=>setRepairStart(e.target.value)}/></label><label>Конец, сек <input type="number" min="0" step="0.1" value={repairEnd} onChange={e=>setRepairEnd(e.target.value)}/></label><input type="file" accept="video/mp4" onChange={e=>setReplacement(e.target.files?.[0] ?? null)}/><button disabled={disabled || !replacement || Number(repairStart)<0 || Number(repairEnd)<=Number(repairStart)} onClick={()=>void repairVideo()} className="border rounded px-4 py-2">Заменить фрагмент и сохранить копию</button></div></>}
     </div>
   </section>
 }
