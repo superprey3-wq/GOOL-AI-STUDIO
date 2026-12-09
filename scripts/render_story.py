@@ -132,6 +132,8 @@ def _free_torch():
 
 
 def stage_voice(story, out: Path, only=None, **_):
+    if story.get("gool_audio"):
+        raise SystemExit("GOOL audio is prepared by gool/render_dialogue.py; use its --render option.")
     from app.backend.pipeline.kokoro_tts import KokoroTTSClient
     from app.backend.pipeline import whisper_client
     audio = out / "audio"
@@ -324,16 +326,21 @@ def stage_edit(story, out: Path, **_):
     # 4. Captions: the script's words on whisper's timings, the active word highlighted.
     words_file = out / "audio" / "words.json"
     heard = json.loads(words_file.read_text()) if words_file.exists() else [[] for _ in durs]
-    words = []
+    words, scene_chunks = [], []
     for (start, _), sc, d, h in zip(E.slots(durs, PAD_S), story["scenes"], durs, heard):
-        words += E.align_words(sc["narration"], h, start, d)
-    (out / "captions.ass").write_text(E.build_ass(E.chunk_words(words, 3), fw, fh),
+        aligned = E.align_words(sc["narration"], h, start, d)
+        words.extend(aligned)
+        scene_chunks.extend(E.chunk_words(aligned, 3))
+    chunks = scene_chunks if story.get("gool_audio") else E.chunk_words(words, 3)
+    (out / "captions.ass").write_text(E.build_ass(chunks, fw, fh),
                                       encoding="utf-8")
     (out / "captions_words.json").write_text(json.dumps(words, indent=1))
 
     # 5. Final: grade + captions; voice + ducked music; loudness -14 LUFS.
     total = round(sum(d + PAD_S for d in durs), 3)
     vf = "eq=contrast=1.04:saturation=1.08,subtitles=captions.ass"
+    if story.get("gool_end_black"):
+        vf += f",fade=t=out:st={max(0., total - 1.0):.3f}:d=0.25"
     cmd = ["ffmpeg", "-y", "-i", "picture.mp4", "-i", "narration.wav"]
     if (out / "music.flac").exists():
         cmd += ["-i", "music.flac", "-filter_complex",
