@@ -12,6 +12,7 @@ from app.backend.routes import (
     projects, generation, models, skills, system, templates, versions, batch,
     updates, voices, longform,
 )
+from app.backend.routes import gool_studio
 from app.backend.version import VERSION, BUILD
 
 
@@ -38,6 +39,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(gool_studio.router)
 app.include_router(system.router)
 app.include_router(projects.router)
 app.include_router(generation.router)
