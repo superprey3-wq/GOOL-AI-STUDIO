@@ -180,6 +180,7 @@ def regenerate(number: int, prompt: str | None = Body(default=None, embed=True))
             if not prompt.strip() or len(prompt) > 4000:
                 raise HTTPException(400, "Invalid scene description")
             sc["keyframe"] = prompt.strip()
+        sc["gool_force_keyframe"] = True
         sc["keyframe_seed"] = int(sc.get("keyframe_seed", 2000 + number)) + 1
         story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
         job.update(status="running", stage="keyframes", stage_at=time.monotonic(), frame_error=None)
