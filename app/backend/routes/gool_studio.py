@@ -24,7 +24,7 @@ def status():
         now = job.get("finished_at") or time.monotonic()
         return {**job, "log": list(job["log"]), "elapsed_seconds": int(now - job["started_at"]) if job.get("started_at") is not None else None, "stage_seconds": int(now - job["stage_at"]) if job.get("stage_at") is not None else None}
 
-def run_episode(episode, ident, review=False, resume=False):
+def run_episode(episode, ident, review=False, resume=False, aspect="9:16"):
     out = ROOT / "outputs" / ("gool_" + ident)
     env = os.environ.copy()
     env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
@@ -45,6 +45,11 @@ def run_episode(episode, ident, review=False, resume=False):
                         job["log"] = (job["log"] + [line.rstrip()])[-100:]
                 if proc.wait():
                     raise RuntimeError(f"Stage {stage} failed: exit {proc.returncode}")
+            if stage == "audio":
+                story_path = out / "story.json"
+                story = json.loads(story_path.read_text(encoding="utf-8"))
+                story["aspect_ratio"] = aspect
+                story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             if review and stage == "keyframes":
                 with lock:
                     job.update(status="review", progress=round(300 / len(STAGES)))
@@ -59,7 +64,9 @@ def run_episode(episode, ident, review=False, resume=False):
             job["log"].append(str(exc))
 
 @router.post("/start/{episode}")
-def start(episode: str, review: bool = False):
+def start(episode: str, review: bool = False, aspect: str = "9:16"):
+    if aspect not in ("9:16", "16:9", "1:1"):
+        raise HTTPException(400, "Unsupported aspect ratio")
     if episode not in EPISODES:
         raise HTTPException(404, "Unknown episode")
     with lock:
@@ -67,7 +74,7 @@ def start(episode: str, review: bool = False):
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
         job.update(status="running", stage="audio", progress=0, log=[], id=ident, episode=episode, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
-    threading.Thread(target=run_episode, args=(episode, ident, review), daemon=True).start()
+    threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect), daemon=True).start()
     return status()
 
 @router.post("/approve-test-refs")
