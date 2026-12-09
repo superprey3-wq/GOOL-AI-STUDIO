@@ -315,7 +315,13 @@ def stage_edit(story, out: Path, **_):
     n = len(durs)
     fw, fh = FINAL[story.get("aspect_ratio", "9:16")]
     smooth = all((out / "smooth" / f"{i:02d}.mp4").exists() for i in range(1, n + 1))
-    fps = 48 if smooth else 24
+    fps = int(story.get("output_fps", 48 if smooth else 24))
+    if fps not in (24, 30, 48, 60):
+        raise ValueError("Unsupported output FPS")
+    resolution = int(story.get("output_resolution", 1080))
+    if resolution not in (480, 720, 1080):
+        raise ValueError("Unsupported resolution")
+    fw, fh = (round(fw * resolution / 1080 / 2) * 2, round(fh * resolution / 1080 / 2) * 2)
     nvenc = has_nvenc()
     log(f"  edit: {n} scenes, {fps} fps, encoder {'NVENC (GPU)' if nvenc else 'libx264'}")
     seg_dir = out / "segments"
@@ -375,7 +381,7 @@ def stage_edit(story, out: Path, **_):
                 "-map", "[vout]", "-map", "[aout]"]
     else:
         cmd += ["-vf", vf, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-map", "0:v", "-map", "1:a"]
-    cmd += [*video_codec_args(nvenc, 19), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+    cmd += ["-r", str(fps), *video_codec_args(nvenc, 19), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-movflags", "+faststart", "-t", f"{total:.3f}", "final.mp4"]
     run(cmd, cwd=out)
     log(f"  final: {out / 'final.mp4'} ({ffprobe_duration(out / 'final.mp4'):.1f}s)")
