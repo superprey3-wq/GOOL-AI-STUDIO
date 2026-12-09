@@ -24,7 +24,7 @@ def status():
         now = job.get("finished_at") or time.monotonic()
         return {**job, "log": list(job["log"]), "elapsed_seconds": int(now - job["started_at"]) if job.get("started_at") is not None else None, "stage_seconds": int(now - job["stage_at"]) if job.get("stage_at") is not None else None}
 
-def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro=True, resolution=1080, fps=24):
+def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro=True, resolution=1080, fps=24, script_path=None):
     out = ROOT / "outputs" / ("gool_" + ident)
     env = os.environ.copy()
     env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
@@ -37,7 +37,7 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
             with lock:
                 job.update(stage=stage, stage_at=time.monotonic(), progress=round(index * 100 / len(STAGES)))
             if stage == "audio":
-                cmd = [sys.executable, "-m", "gool.render_dialogue", str(ROOT / "gool/episodes" / EPISODES[episode]), "--out", str(out)]
+                cmd = [sys.executable, "-m", "gool.render_dialogue", str(script_path or (ROOT / "gool/episodes" / EPISODES[episode])), "--out", str(out)]
             else:
                 cmd = [sys.executable, str(ROOT / "scripts/render_story.py"), str(out / "story.json"), "--out", str(out), "--stage", stage]
             with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as proc:
@@ -309,3 +309,49 @@ def import_video(data: bytes = Body(media_type="application/octet-stream")):
         shutil.rmtree(target, ignore_errors=True)
         raise HTTPException(400, str(exc))
     return {"id": ident}
+
+drafts = {}
+@router.post("/scripts/draft")
+def draft_script(series: str, seconds: int, idea: str = Body(default="", embed=True)):
+    from gool.story_writer import draft
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Another project is active")
+        job.update(status="running", stage="script", progress=0, log=[], id=None,
+                   started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+    def worker():
+        try:
+            result = draft(series, seconds, idea)
+            with lock:
+                drafts[result["id"]] = result
+                job.update(status="script_ready", script=result, finished_at=time.monotonic())
+        except Exception as exc:
+            with lock:
+                job.update(status="error", finished_at=time.monotonic())
+                job["log"].append(str(exc))
+    threading.Thread(target=worker, daemon=True).start()
+    return status()
+
+@router.post("/scripts/{ident}/render")
+def render_script(ident: str, review: bool = True, aspect: str = "9:16",
+                  intro: bool = True, resolution: int = 1080, fps: int = 24):
+    from gool.story_writer import approve
+    if aspect not in ("9:16","16:9","1:1") or resolution not in (480,720,1080) or fps not in (24,30,48,60):
+        raise HTTPException(400, "Invalid output settings")
+    with lock:
+        if job["status"] in ("running","review"):
+            raise HTTPException(409, "Another project is active")
+        story = drafts.get(ident)
+        if story is None:
+            raise HTTPException(404, "Draft unavailable")
+        folder = ROOT / "outputs" / "approved_scripts"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (ident + ".json")
+        path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
+        approve(story)
+        new_id = uuid.uuid4().hex
+        job.pop("script", None)
+        job.update(status="running", stage="audio", progress=0, log=[], id=new_id,
+                   episode=story["series"], started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+    threading.Thread(target=run_episode,args=(story["series"],new_id,review,False,aspect,intro,resolution,fps,path),daemon=True).start()
+    return status()
