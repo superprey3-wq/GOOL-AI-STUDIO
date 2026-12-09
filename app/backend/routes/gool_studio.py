@@ -98,7 +98,8 @@ def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool 
         if job["status"] in ("running", "review"):
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
-        job.pop("repair_source", None)
+        for key in ("repair_source", "script", "target_seconds", "estimated_video_seconds"):
+            job.pop(key, None)
         job.update(status="running", stage="audio", progress=0, log=[], id=ident, episode=episode, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect, intro, resolution, fps), daemon=True).start()
     return status()
@@ -218,11 +219,11 @@ def edit_project(ident: str):
             raise HTTPException(409, "Another project is active")
         new_id = uuid.uuid4().hex
         job.update(status="running", stage="keyframes", progress=0, log=[], id=new_id,
-                   episode=None, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+                   episode=None, repair_source=ident, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     def worker():
         try:
             target = ROOT / "outputs" / ("gool_" + new_id)
-            shutil.copytree(source, target, ignore=shutil.ignore_patterns("final.mp4", "segments", "picture.mp4"))
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns("final.mp4", "segments", "picture.mp4", "approved_episode.json"))
             with lock:
                 job.update(status="review", progress=round(300 / len(STAGES)))
         except Exception as exc:
@@ -334,6 +335,8 @@ def draft_script(series: str, seconds: int, idea: str = Body(default="", embed=T
     with lock:
         if job["status"] in ("running", "review"):
             raise HTTPException(409, "Another project is active")
+        for key in ("script", "repair_source", "target_seconds", "estimated_video_seconds"):
+            job.pop(key, None)
         job.update(status="running", stage="script", progress=0, log=[], id=None,
                    started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     def worker():
@@ -389,4 +392,22 @@ def retry_render():
         episode = job.get("episode")
         job.update(status="running", finished_at=None, stage_at=time.monotonic())
     threading.Thread(target=run_episode, args=(episode, ident, False, True), daemon=True).start()
+    return status()
+
+@router.put("/scripts/{ident}")
+def edit_script(ident: str, revised: dict = Body(...)):
+    from gool.compile_episode import compile_episode, read_json
+    with lock:
+        if job["status"] != "script_ready" or ident not in drafts:
+            raise HTTPException(409, "Draft not ready")
+        original = drafts[ident]
+        candidate = {**original, **{k: revised[k] for k in ("title","scenes","continuity_summary") if k in revised}}
+        try:
+            compile_episode(read_json(ROOT / "gool/canon.json"), candidate)
+            if not candidate.get("continuity_summary", "").strip():
+                raise ValueError("Continuity summary required")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise HTTPException(400, str(exc))
+        drafts[ident] = candidate
+        job["script"] = candidate
     return status()
