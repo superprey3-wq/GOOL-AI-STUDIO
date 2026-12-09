@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
 const BASE = 'http://localhost:7860/gool'
-const stages: Record<string, string> = { audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
-type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number }
+const stages: Record<string, string> = { script: 'Сценарий', audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
+type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
 
 export default function GoolStudio() {
   const [episode, setEpisode] = useState('archive13')
@@ -16,6 +16,8 @@ export default function GoolStudio() {
   const [intro, setIntro] = useState(true)
   const [resolution, setResolution] = useState('1080')
   const [fps, setFps] = useState('24')
+  const [duration,setDuration] = useState('30')
+  const [idea,setIdea] = useState('')
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
   const [descriptions, setDescriptions] = useState<Record<number,string>>({})
@@ -88,6 +90,7 @@ export default function GoolStudio() {
     finally { setBusy(false) }
   }
   const disabled = busy || !job || (job.status === 'running' || job.status === 'review')
+  const quality = "?review=" + review + "&aspect=" + encodeURIComponent(aspect) + "&intro=" + intro + "&resolution=" + resolution + "&fps=" + fps
   return <section className="h-full overflow-auto p-6 space-y-4">
     <h1 className="text-xl font-semibold">GOOL AI STUDIO — мультсериалы</h1>
     <p className="text-sm text-text-muted">Локальная генерация эпизода: от озвучки до MP4. Экспериментальный режим.</p>
@@ -115,10 +118,22 @@ export default function GoolStudio() {
       <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>
       <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review + '&aspect=' + encodeURIComponent(aspect) + '&intro=' + intro + '&resolution=' + resolution + '&fps=' + fps)}>Создать мультфильм</button>
     </div>
+    <div className="border rounded p-4 space-y-3">
+      <h2 className="font-semibold">Сценарист — продолжение сюжета</h2>
+      <label>Целевая длительность без заставки <select disabled={disabled} value={duration} onChange={e=>setDuration(e.target.value)}>{[15,30,60,120,180,300,600].map(v=><option key={v} value={v}>{v} сек.</option>)}</select></label>
+      <textarea className="block w-full border rounded p-2 bg-bg-surface" value={idea} onChange={e=>setIdea(e.target.value)} placeholder="Пожелания к сюжету" disabled={disabled}/>
+      <button disabled={disabled} className="border rounded px-4 py-2" onClick={()=>void action("/scripts/draft?series="+episode+"&seconds="+duration,{idea})}>Создать сценарий с учётом памяти</button>
+      {job?.status==="script_ready" && job.script && <div className="space-y-2">
+        <h3>{job.script.title} — цель {job.script.target_seconds} сек.</h3>
+        {job.script.scenes.map((sc,i)=><div key={i} className="border rounded p-2"><p>Сцена {i+1}: {sc.prompt}</p>{sc.lines.map((line,j)=><p key={j}>{line.speaker}: {line.text}</p>)}</div>)}
+        <p>{job.script.continuity_summary}</p>
+        <button disabled={busy} className="bg-accent text-white rounded px-4 py-2" onClick={()=>void action("/scripts/"+job.script!.id+"/render"+quality)}>Утвердить сценарий, запомнить сюжет и создать мультфильм</button>
+      </div>}
+    </div>
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
     {error && <p className="text-red-400 break-words">{error}</p>}
     {job && <div className="space-y-2">
-      <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Проверка раскадровки',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
+      <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Проверка раскадровки',script_ready:'Сценарий готов',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
       <p className="text-sm">Прошло: {Math.floor((job.elapsed_seconds ?? 0)/60)} мин {(job.elapsed_seconds ?? 0)%60} сек · этап: {job.stage_seconds ?? 0} сек</p>
       {job.status === 'running' && job.progress > 0 && <p className="text-xs">Грубая оценка остатка по завершённым этапам: {Math.ceil((job.elapsed_seconds ?? 0)*(100-job.progress)/job.progress/60)} мин (этапы имеют разную длительность)</p>}
       <progress className="w-full" max={100} value={job.progress}/>
