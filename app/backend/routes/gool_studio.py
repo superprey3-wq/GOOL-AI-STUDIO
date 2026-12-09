@@ -49,6 +49,8 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
             if stage == "audio":
                 story_path = out / "story.json"
                 story = json.loads(story_path.read_text(encoding="utf-8"))
+                if script_path:
+                    (out / "approved_episode.json").write_text(Path(script_path).read_text(encoding="utf-8"), encoding="utf-8")
                 story["aspect_ratio"] = aspect
                 story["output_resolution"] = resolution
                 story["output_fps"] = fps
@@ -60,6 +62,8 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
                         job["log"].append(f"Target: {requested}s; estimated actual episode: {actual:.1f}s (without intro)")
                         job["target_seconds"] = requested
                         job["estimated_video_seconds"] = round(actual, 1)
+                    if requested and abs(actual-requested) > max(3, requested*.15):
+                        raise ValueError(f"Script timing {actual:.1f}s differs from target {requested}s; revise script before GPU rendering")
                 story["gool_intro"] = intro and episode == "archive13"
                 story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             if review and stage == "keyframes":
@@ -71,6 +75,10 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
         story = json.loads((out / "story.json").read_text(encoding="utf-8"))
         if story.get("gool_intro"):
             subprocess.run([sys.executable, "-c", "from pathlib import Path; from gool.series_intro import prepend_archive_intro; import sys; prepend_archive_intro(Path(sys.argv[1]))", str(out / "final.mp4")], cwd=ROOT, env=env, check=True)
+        approved_path = out / "approved_episode.json"
+        if approved_path.is_file():
+            from gool.story_writer import approve
+            approve(json.loads(approved_path.read_text(encoding="utf-8")))
         with lock:
             job.update(status="done", progress=100, finished_at=time.monotonic())
     except Exception as exc:
@@ -357,9 +365,11 @@ def render_script(ident: str, review: bool = True, aspect: str = "9:16",
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / (ident + ".json")
         path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
-        approve(story)
         new_id = uuid.uuid4().hex
         job.pop("script", None)
+        job.pop("repair_source", None)
+        job.pop("target_seconds", None)
+        job.pop("estimated_video_seconds", None)
         job.update(status="running", stage="audio", progress=0, log=[], id=new_id,
                    episode=story["series"], started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     threading.Thread(target=run_episode,args=(story["series"],new_id,review,False,aspect,intro,resolution,fps,path),daemon=True).start()
