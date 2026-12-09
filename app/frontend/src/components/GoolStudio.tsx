@@ -95,6 +95,7 @@ export default function GoolStudio() {
           </article>)}
         </div>
         <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume')}>Утвердить кадры и начать анимацию</button>
+        <button disabled={busy} className="border rounded px-4 py-2 ml-2" onClick={() => void action("/discard-review")}>Закрыть редактор</button>
       </div>}
       {job.status === 'done' && <><video key={job.id} controls className="max-h-96 max-w-full" src={BASE + '/video?id=' + job.id}/><a className="underline" href={BASE + '/video?id=' + job.id} download="GOOL.mp4">Сохранить MP4</a></>}
     </div>}
@@ -104,7 +105,7 @@ export default function GoolStudio() {
         <option value="">Выберите сохранённый проект</option>
         {projects.map(p => <option key={p.id} value={p.id}>{new Date(p.modified*1000).toLocaleString('ru-RU')} — {p.id.slice(0,8)}</option>)}
       </select>
-      {selectedProject && <video key={selectedProject} controls className="max-h-96 max-w-full" src={BASE + '/projects/' + selectedProject + '/video'}/>}
+      {selectedProject && <><video key={selectedProject} controls className="max-h-96 max-w-full" src={BASE + '/projects/' + selectedProject + '/video'}/><button disabled={disabled} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>Исправить сцены (создать копию)</button></>}
     </div>
   </section>
 }
