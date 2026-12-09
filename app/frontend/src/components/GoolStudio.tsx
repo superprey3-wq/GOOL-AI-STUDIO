@@ -57,6 +57,7 @@ export default function GoolStudio() {
       setJob(await res.json()); setEditingScript(false)
     } catch(e) {setError(String(e))} finally {setBusy(false)}
   }
+  const [largeFrames,setLargeFrames] = useState(false)
   const reviewPanel = useRef<HTMLDivElement>(null)
   useEffect(() => { if (job?.status === 'review') reviewPanel.current?.scrollIntoView({block:'start',behavior:'smooth'}) }, [job?.status,job?.id])
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
@@ -184,17 +185,17 @@ export default function GoolStudio() {
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
       {job.status === 'error' && job.id && ['clips','smooth','music','edit'].includes(job.stage) && <button disabled={busy} className="border rounded px-4 py-2" onClick={()=>void action('/retry-render')}>Продолжить после ошибки</button>}
       {job.status === 'review' && <div ref={reviewPanel} className="space-y-3">
-        <h2 className="font-semibold">Проверьте раскадровку</h2>
+        <h2 className="font-semibold">Проверьте раскадровку</h2><label className="flex gap-2"><input type="checkbox" checked={largeFrames} onChange={e=>setLargeFrames(e.target.checked)}/>Увеличенные кадры</label><label className="flex gap-2"><input type="checkbox" checked={intro} onChange={e=>setIntro(e.target.checked)}/>Добавить заставку «Архив 13» (5 секунд)</label>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
-            <img className="w-full max-h-80 object-contain" onError={e=>{e.currentTarget.alt="Не удалось загрузить кадр "+frame.number}} src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
+            <img className="w-full object-contain" style={{maxHeight:largeFrames?400:150}} onError={e=>{e.currentTarget.alt="Не удалось загрузить кадр "+frame.number}} src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
             <p>Сцена {frame.number}</p>
             <label className="block text-xs">Заменить своим изображением<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if(file) void uploadFrame(frame.number,file) }}/></label>
-            <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={4} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
+            <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={3} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
             <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
           </article>)}
         </div>
-        <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume')}>Утвердить кадры и начать анимацию</button>
+        <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume?intro='+intro)}>Утвердить кадры и начать анимацию</button>
         <button disabled={busy} className="border rounded px-4 py-2 ml-2" onClick={() => void action("/discard-review")}>Закрыть редактор</button>
       </div>}
       {job.status === 'done' && job.repair_source && <div className="grid grid-cols-2 gap-3"><div><h3>До исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.repair_source+'/video'}/></div><div><h3>После исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.id+'/video'}/></div></div>}
