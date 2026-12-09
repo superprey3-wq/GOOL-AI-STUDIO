@@ -29,6 +29,7 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
     env = os.environ.copy()
     env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
     env["PYTHONUTF8"] = "1"
+    env["PYTHONUNBUFFERED"] = "1"
     try:
         for index, stage in enumerate(STAGES):
             if resume and index < 3:
@@ -286,3 +287,25 @@ def repair_project(ident: str, start: float, end: float, data: bytes = Body(medi
                 job["log"].append(str(exc))
     threading.Thread(target=worker, daemon=True).start()
     return status()
+
+@router.post("/projects/import")
+def import_video(data: bytes = Body(media_type="application/octet-stream")):
+    from gool.repair import probe
+    import shutil
+    if not data or len(data) > 200 * 1024 * 1024:
+        raise HTTPException(400, "MP4 must be between 1 byte and 200 MB")
+    ident = uuid.uuid4().hex
+    target = ROOT / "outputs" / ("gool_" + ident)
+    target.mkdir(parents=True, exist_ok=False)
+    try:
+        path = target / "final.mp4"
+        path.write_bytes(data)
+        info = probe(path)
+        if not any(s.get("codec_type") == "video" for s in info["streams"]):
+            raise ValueError("No video stream")
+        if "mp4" not in info["format"]["format_name"].split(","):
+            raise ValueError("Expected MP4 container")
+    except Exception as exc:
+        shutil.rmtree(target, ignore_errors=True)
+        raise HTTPException(400, str(exc))
+    return {"id": ident}
