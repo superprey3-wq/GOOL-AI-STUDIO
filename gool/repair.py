@@ -44,6 +44,9 @@ def replace(source, output, patches):
             raise ValueError("Invalid or overlapping replacement interval")
         if not clip.is_file() or clip == output:
             raise ValueError("Replacement clip missing or invalid")
+        start, end = round(start * rate) / rate, min(duration, round(end * rate) / rate)
+        if not cursor <= start < end:
+            raise ValueError("Replacement must span at least one frame without overlap")
         if start > cursor:
             intervals.append((source, cursor, start-cursor))
         intervals.append((clip, 0, end-start))
@@ -65,7 +68,7 @@ def replace(source, output, patches):
         manifest = tmp / "segments.txt"
         manifest.write_text("".join(f"file '{p.name}'\n" for p in segments), encoding="utf-8")
         joined = tmp / "joined.mp4"
-        run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "1", "-i", str(manifest), "-i", str(source), "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "copy", "-t", str(duration), "-movflags", "+faststart", str(joined)])
+        run([ff, "-v", "error", "-y", "-f", "concat", "-safe", "1", "-i", str(manifest), "-i", str(source), "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", str(duration), "-movflags", "+faststart", str(joined)])
         # Exclusive publication: never overwrite the source or a prior result.
         with output.open("xb") as dest, joined.open("rb") as src:
             try:
