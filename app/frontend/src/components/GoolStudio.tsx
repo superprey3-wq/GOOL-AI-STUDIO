@@ -57,6 +57,8 @@ export default function GoolStudio() {
       setJob(await res.json()); setEditingScript(false)
     } catch(e) {setError(String(e))} finally {setBusy(false)}
   }
+  const reviewPanel = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (job?.status === 'review') reviewPanel.current?.scrollIntoView({block:'start',behavior:'smooth'}) }, [job?.status,job?.id])
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
   const [descriptions, setDescriptions] = useState<Record<number,string>>({})
@@ -181,7 +183,7 @@ export default function GoolStudio() {
       <progress className="w-full" max={100} value={job.progress}/>
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
       {job.status === 'error' && job.id && ['clips','smooth','music','edit'].includes(job.stage) && <button disabled={busy} className="border rounded px-4 py-2" onClick={()=>void action('/retry-render')}>Продолжить после ошибки</button>}
-      {job.status === 'review' && <div className="space-y-3">
+      {job.status === 'review' && <div ref={reviewPanel} className="space-y-3">
         <h2 className="font-semibold">Проверьте раскадровку</h2>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
@@ -205,7 +207,7 @@ export default function GoolStudio() {
         <option value="">Выберите сохранённый проект</option>
         {projects.map(p => <option key={p.id} value={p.id}>{new Date(p.modified*1000).toLocaleString('ru-RU')} — {p.id.slice(0,8)}</option>)}
       </select>
-      {selectedProject && <><StudioPlayer key={selectedProject} fps={Number(fps)} src={BASE + '/projects/' + selectedProject + '/video'} onMark={(t,end)=>end?setRepairEnd(t.toFixed(2)):setRepairStart(t.toFixed(2))}/><button disabled={disabled || !projects.find(p=>p.id===selectedProject)?.editable} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>Исправить сцены (создать копию)</button><div className="space-y-2 border rounded p-3"><h3>GOOL AI REPAIR — заменить фрагмент</h3><label>Начало, сек <input type="number" min="0" step="0.1" value={repairStart} onChange={e=>setRepairStart(e.target.value)}/></label><label>Конец, сек <input type="number" min="0" step="0.1" value={repairEnd} onChange={e=>setRepairEnd(e.target.value)}/></label><input type="file" accept="video/mp4" onChange={e=>setReplacement(e.target.files?.[0] ?? null)}/><button disabled={disabled || !replacement || Number(repairStart)<0 || Number(repairEnd)<=Number(repairStart)} onClick={()=>void repairVideo()} className="border rounded px-4 py-2">Заменить фрагмент и сохранить копию</button></div></>}
+      {selectedProject && <><StudioPlayer key={selectedProject} fps={Number(fps)} src={BASE + '/projects/' + selectedProject + '/video'} onMark={(t,end)=>end?setRepairEnd(t.toFixed(2)):setRepairStart(t.toFixed(2))}/><button disabled={disabled || !projects.find(p=>p.id===selectedProject)?.editable} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>{busy ? "Открываем редактор…" : job?.status === "review" ? "Редактор открыт выше" : "Исправить сцены (создать копию)"}</button><div className="space-y-2 border rounded p-3"><h3>GOOL AI REPAIR — заменить фрагмент</h3><label>Начало, сек <input type="number" min="0" step="0.1" value={repairStart} onChange={e=>setRepairStart(e.target.value)}/></label><label>Конец, сек <input type="number" min="0" step="0.1" value={repairEnd} onChange={e=>setRepairEnd(e.target.value)}/></label><input type="file" accept="video/mp4" onChange={e=>setReplacement(e.target.files?.[0] ?? null)}/><button disabled={disabled || !replacement || Number(repairStart)<0 || Number(repairEnd)<=Number(repairStart)} onClick={()=>void repairVideo()} className="border rounded px-4 py-2">Заменить фрагмент и сохранить копию</button></div></>}
     </div>
   </section>
 }
