@@ -18,6 +18,18 @@ export default function GoolStudio() {
   const [fps, setFps] = useState('24')
   const [duration,setDuration] = useState('30')
   const [idea,setIdea] = useState('')
+  const [scriptText,setScriptText] = useState('')
+  const [editingScript,setEditingScript] = useState(false)
+  async function saveScript() {
+    if (!job?.script) return
+    setBusy(true); setError('')
+    try {
+      const revised = JSON.parse(scriptText)
+      const res = await fetch(BASE+'/scripts/'+job.script.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(revised)})
+      if (!res.ok) throw new Error(await res.text())
+      setJob(await res.json()); setEditingScript(false)
+    } catch(e) {setError(String(e))} finally {setBusy(false)}
+  }
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
   const [descriptions, setDescriptions] = useState<Record<number,string>>({})
@@ -127,7 +139,9 @@ export default function GoolStudio() {
         <h3>{job.script.title} — цель {job.script.target_seconds} сек.</h3>
         {job.script.scenes.map((sc,i)=><div key={i} className="border rounded p-2"><p>Сцена {i+1}: {sc.prompt}</p>{sc.lines.map((line,j)=><p key={j}>{line.speaker}: {line.text}</p>)}</div>)}
         <p>{job.script.continuity_summary}</p>
-        <button disabled={busy} className="bg-accent text-white rounded px-4 py-2" onClick={()=>void action("/scripts/"+job.script!.id+"/render"+quality)}>Утвердить сценарий, запомнить сюжет и создать мультфильм</button>
+        <button disabled={busy} onClick={()=>{setScriptText(JSON.stringify(job.script,null,2));setEditingScript(true)}} className="border rounded px-3 py-2">Редактировать сценарий</button>
+        {editingScript && <div><textarea className="block w-full bg-bg-surface border rounded p-2" rows={18} value={scriptText} onChange={e=>setScriptText(e.target.value)}/><button disabled={busy} onClick={()=>void saveScript()}>Проверить и сохранить</button><button disabled={busy} onClick={()=>setEditingScript(false)}>Отмена</button></div>}
+        <button disabled={busy || editingScript} className="bg-accent text-white rounded px-4 py-2" onClick={()=>void action("/scripts/"+job.script!.id+"/render"+quality)}>Утвердить сценарий, запомнить сюжет и создать мультфильм</button>
       </div>}
     </div>
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
