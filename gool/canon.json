@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "characters": {
+    "kane": {
+      "name": "Кейн",
+      "series": "archive13",
+      "description": "adult male anthropomorphic black panther, tall broad shoulders, black fur, amber eyes, charcoal trench coat, dark shirt and tie, serious detective",
+      "seed": 1301,
+      "voice": "kane"
+    },
+    "ellis": {
+      "name": "Элис",
+      "series": "archive13",
+      "description": "adult female anthropomorphic red panda, orange red fur, white facial markings, expressive amber eyes, black knitted beanie with small 13 patch, burgundy scarf, brown leather jacket, observant analyst",
+      "seed": 1302,
+      "voice": "ellis"
+    },
+    "max": {
+      "name": "Макс",
+      "series": "relationships",
+      "description": "adult male anthropomorphic golden retriever, golden fur, floppy ears, warm brown eyes, burgundy knit sweater over cream shirt, gentle romantic",
+      "seed": 2101,
+      "voice": "max"
+    },
+    "leon": {
+      "name": "Леон",
+      "series": "relationships",
+      "description": "adult male anthropomorphic meerkat, slender build, tan fur, dark eye markings, fitted navy blue suit, white open collar shirt, confident smile",
+      "seed": 2102,
+      "voice": "leon"
+    },
+    "alisa": {
+      "name": "Алиса",
+      "series": "relationships",
+      "description": "adult female anthropomorphic red fox, orange fur, white muzzle, green eyes, cream blouse, small gold hoop earrings, independent journalist",
+      "seed": 2103,
+      "voice": "alisa"
+    },
+    "oliver": {
+      "name": "Оливер",
+      "series": "relationships",
+      "description": "adult male anthropomorphic river otter, tall broad build, brown fur, rounded muzzle, blue brown plaid shirt over grey t-shirt, cheerful",
+      "seed": 2104,
+      "voice": "oliver"
+    },
+    "nika": {
+      "name": "Ника",
+      "series": "relationships",
+      "description": "adult female anthropomorphic river otter, brown fur, lighter muzzle, green eyes, lavender cardigan, expressive face",
+      "seed": 2105,
+      "voice": "nika"
+    }
+  },
+  "series": {
+    "archive13": {
+      "title": "Архив 13",
+      "style": "original mature stylized 3D psychological horror, fog, rain, cold desaturated blue grey and muted green, rust, restrained red practical lights, realistic fur, slow deliberate cinematic camera, readable silhouettes",
+      "music": "original instrumental atmospheric dark ambient suspense, distant metallic resonances, no vocals",
+      "music_seed": 13
+    },
+    "relationships": {
+      "title": "Зверские отношения",
+      "style": "original colorful stylized 3D urban animal romantic comedy, expressive faces, warm golden lighting, vibrant cyan and magenta accents, detailed fur, lively clear composition",
+      "music": "original upbeat instrumental warm playful jazz pop sitcom score, no vocals",
+      "music_seed": 21
+    }
+  },
+  "shared_assets": {
+    "signal_001": {
+      "time": "23:47",
+      "text": "Объект тринадцать… они не должны знать…",
+      "file": "assets/shared/signal_001.wav",
+      "status": "planned"
+    }
+  },
+  "locations": {
+    "bar": "cozy urban pub, burgundy booth, wooden table, amber pendant lamps, old radio near booth",
+    "station": "abandoned remote radio station, rusty metal fence, foggy forest, dusty desk and cassette recorder"
+  },
+  "rules": [
+    "В первой серии комедии за столом четверо; Алиса входит позже и впервые знакомится с Максом.",
+    "Оливер слышит общий радиосигнал на несколько секунд и переключает частоту.",
+    "Первая часть детектива заканчивается после вставки кассеты из конверта и нажатия Play; содержание не раскрывать.",
+    "В обоих сериалах использовать один и тот же WAV сигнала; события одного вечера.",
+    "Внешность и голоса постоянны; имена рабочие."
+  ]
+}
