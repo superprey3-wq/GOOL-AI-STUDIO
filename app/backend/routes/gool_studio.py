@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
@@ -20,7 +21,8 @@ job = {"status": "idle", "stage": "", "progress": 0, "log": [], "id": None}
 @router.get("/status")
 def status():
     with lock:
-        return {**job, "log": list(job["log"])}
+        now = job.get("finished_at") or time.monotonic()
+        return {**job, "log": list(job["log"]), "elapsed_seconds": int(now - job["started_at"]) if job.get("started_at") is not None else None, "stage_seconds": int(now - job["stage_at"]) if job.get("stage_at") is not None else None}
 
 def run_episode(episode, ident):
     out = ROOT / "outputs" / ("gool_" + ident)
@@ -30,7 +32,7 @@ def run_episode(episode, ident):
     try:
         for index, stage in enumerate(STAGES):
             with lock:
-                job.update(stage=stage, progress=round(index * 100 / len(STAGES)))
+                job.update(stage=stage, stage_at=time.monotonic(), progress=round(index * 100 / len(STAGES)))
             if stage == "audio":
                 cmd = [sys.executable, "-m", "gool.render_dialogue", str(ROOT / "gool/episodes" / EPISODES[episode]), "--out", str(out)]
             else:
@@ -44,10 +46,10 @@ def run_episode(episode, ident):
         if not (out / "final.mp4").is_file():
             raise RuntimeError("Final MP4 missing")
         with lock:
-            job.update(status="done", progress=100)
+            job.update(status="done", progress=100, finished_at=time.monotonic())
     except Exception as exc:
         with lock:
-            job.update(status="error")
+            job.update(status="error", finished_at=time.monotonic())
             job["log"].append(str(exc))
 
 @router.post("/start/{episode}")
@@ -58,7 +60,7 @@ def start(episode: str):
         if job["status"] == "running":
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
-        job.update(status="running", stage="audio", progress=0, log=[], id=ident)
+        job.update(status="running", stage="audio", progress=0, log=[], id=ident, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     threading.Thread(target=run_episode, args=(episode, ident), daemon=True).start()
     return status()
 
