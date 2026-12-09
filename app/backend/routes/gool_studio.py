@@ -148,11 +148,16 @@ def frame(number: int):
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 @router.post("/resume")
-def resume():
+def resume(intro: bool | None = None):
     with lock:
         if job["status"] != "review":
             raise HTTPException(409, "Storyboard not ready")
         episode, ident = job["episode"], job["id"]
+        if intro is not None:
+            path = ROOT / "outputs" / ("gool_" + ident) / "story.json"
+            story = json.loads(path.read_text(encoding="utf-8"))
+            story["gool_intro"] = intro
+            path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
         job.update(status="running")
     threading.Thread(target=run_episode, args=(episode, ident, False, True), daemon=True).start()
     return status()
