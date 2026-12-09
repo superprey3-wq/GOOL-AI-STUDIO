@@ -50,6 +50,22 @@ def check_ollama() -> dict:
     return {"ok": bool(ollama), "path": ollama}
 
 
+def parse_nvidia_gpus(output: str) -> list:
+    """Parse one GPU per line; ignore malformed or unavailable memory values."""
+    devices = []
+    for line in output.splitlines():
+        name, sep, memory = line.rpartition(",")
+        if not sep or not name.strip():
+            continue
+        try:
+            vram = int(memory.strip())
+        except ValueError:
+            continue
+        if vram > 0:
+            devices.append({"gpu": name.strip(), "vram_mb": vram})
+    return devices
+
+
 def check_nvidia() -> dict:
     try:
         result = subprocess.run(
@@ -57,11 +73,13 @@ def check_nvidia() -> dict:
             capture_output=True, text=True, timeout=5,
         )
         if result.returncode == 0:
-            parts = [p.strip() for p in result.stdout.strip().split(",")]
-            return {"ok": True, "gpu": parts[0], "vram_mb": int(parts[1]) if len(parts) > 1 else 0}
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+            devices = parse_nvidia_gpus(result.stdout)
+            if devices:
+                best = max(devices, key=lambda device: device["vram_mb"])
+                return {"ok": True, **best, "devices": devices}
+    except (OSError, subprocess.TimeoutExpired):
         pass
-    return {"ok": False, "gpu": None, "vram_mb": 0}
+    return {"ok": False, "gpu": None, "vram_mb": 0, "devices": []}
 
 
 def check_comfyui() -> dict:
