@@ -26,9 +26,9 @@ MOOD_TAGS: dict[str, str] = {
 }
 
 
-def build_workflow(template: dict, tags: str, seconds: float, seed: int = 0, steps: int = 50) -> dict:
+def build_workflow(template: dict, tags: str, seconds: float, seed: int = 0, steps: int = 30) -> dict:
     return set_inputs(template, {
-        "positive": {"tags": tags, "lyrics": "[inst]"},
+        "positive": {"tags": tags, "lyrics": "[instrumental]"},
         "latent": {"seconds": round(max(5.0, min(float(seconds), 600.0)), 1)},
         "sampler": {"seed": int(seed), "steps": int(steps)},
     })
@@ -41,7 +41,7 @@ class MusicClient:
         require_nodes(self.template, "positive", "latent", "sampler", "save", name=WORKFLOW)
 
     def generate(self, tags_or_mood: str, seconds: float, dest: str | Path, seed: int = 0,
-                 steps: int = 50, timeout_s: float = 1800) -> Path:
+                 steps: int = 30, timeout_s: float = 1800) -> Path:
         tags = MOOD_TAGS.get(tags_or_mood, tags_or_mood)
         wf = build_workflow(self.template, tags, seconds, seed, steps)
         return self.comfy.run(wf, dest, AUDIO_EXT, timeout_s)
