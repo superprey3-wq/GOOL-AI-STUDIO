@@ -172,6 +172,9 @@ def regenerate(number: int, prompt: str | None = Body(default=None, embed=True))
         story = json.loads(story_path.read_text(encoding="utf-8"))
         if not 1 <= number <= len(story["scenes"]):
             raise HTTPException(404, "Unknown scene")
+        original_story = story_path.read_text(encoding="utf-8")
+        frame_path = out / "keyframes" / f"{number:02d}.png"
+        original_frame = frame_path.read_bytes() if frame_path.is_file() else None
         sc = story["scenes"][number - 1]
         if prompt is not None:
             if not prompt.strip() or len(prompt) > 4000:
@@ -179,15 +182,26 @@ def regenerate(number: int, prompt: str | None = Body(default=None, embed=True))
             sc["keyframe"] = prompt.strip()
         sc["keyframe_seed"] = int(sc.get("keyframe_seed", 2000 + number)) + 1
         story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
-        job.update(status="running", stage="keyframes", stage_at=time.monotonic())
+        job.update(status="running", stage="keyframes", stage_at=time.monotonic(), frame_error=None)
+        job["log"].append(f"Перегенерация сцены {number}: начало")
     def worker():
         try:
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
             env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
-            subprocess.run([sys.executable, str(ROOT / "scripts/render_story.py"), str(story_path), "--out", str(out), "--stage", "keyframes", "--only", str(number)], cwd=ROOT, env=env, check=True)
+            result = subprocess.run([sys.executable, str(ROOT / "scripts/render_story.py"), str(story_path), "--out", str(out), "--stage", "keyframes", "--only", str(number)], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+            with lock:
+                job["log"].extend(result.stdout.splitlines()[-50:])
+            if result.returncode or not frame_path.is_file() or frame_path.read_bytes() == original_frame:
+                raise RuntimeError(f"Сцена {number}: новый кадр не создан (код {result.returncode})")
+            with lock:
+                job["log"].append(f"Сцена {number}: новый кадр сохранён")
         except Exception as exc:
             with lock:
+                story_path.write_text(original_story, encoding="utf-8")
+                if original_frame is not None:
+                    frame_path.write_bytes(original_frame)
+                job["frame_error"] = str(exc)
                 job["log"].append(str(exc))
         finally:
             with lock:
