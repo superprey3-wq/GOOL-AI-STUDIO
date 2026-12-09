@@ -40,7 +40,7 @@ def xfade_offsets(durations: list[float], pad: float) -> list[float]:
 
 
 def _norm(w: str) -> str:
-    return re.sub(r"[^a-z0-9']", "", w.lower())
+    return re.sub(r"[^\w']", "", w.casefold(), flags=re.UNICODE)
 
 
 def align_words(script_text: str, heard: list[dict], line_start: float,
