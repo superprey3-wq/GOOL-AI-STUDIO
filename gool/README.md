@@ -27,3 +27,20 @@ python gool/compile_episode.py gool/episodes/relationships_s01e01.json
 - Проверка на RTX 4060 Laptop 8 ГБ / 32 ГБ RAM; русская оболочка.
 
 Пока не проведён GPU-тест или сквозной рендер.
+
+
+## Русские диалоги — интеграция v0.2 (экспериментальная)
+
+Добавлен `gool/render_dialogue.py`. Модуль использует локальную модель Silero v5 CIS Base (MIT: https://github.com/snakers4/silero-models/blob/master/LICENSE_CIS) на CPU, чтобы не занимать VRAM. Голоса назначены предварительно, потребуется прослушивание и утверждение. Скачивать только доверенный официальный пакет модели: https://models.silero.ai/models/tts/ru/v5_cis_base.pt . Сохранить его как `app/runtime/models/v5_cis_base.pt` либо передать `--model ПУТЬ`. Пакет PyTorch загружает сериализованный код: не используйте файлы неизвестного происхождения.
+
+После установки исходного движка (Python с PyTorch и FFmpeg в PATH) из корня:
+
+```powershell
+python -m unittest gool.test_dialogue -v
+app\runtime\python\Scripts\python.exe gool\render_dialogue.py gool\episodes\archive13_s01e01_p1.json --out outputs\archive13_audio
+app\runtime\python\Scripts\python.exe gool\render_dialogue.py gool\episodes\relationships_s01e01.json --out outputs\relationships_audio
+```
+
+Если окружение установлено в venv311, вместо app/runtime/python используйте его Python. Для пробной генерации видео добавьте `--render` и укажите новый каталог --out. Русские WAV, длительности и приблизительные тайминги слов создаются заранее; затем исходный движок запускает refs, keyframes, clips, smooth, music, edit (без английского TTS). `assets/shared/signal_001.wav` создаётся один раз; оба пилота используют его, титры сигнала намеренно скрыты. Существующий WAV не заменяется автоматически. В конце первой части Архива включается уход в чёрный.
+
+Ограничения: фактический запуск Silero и видеогенерации не подтверждён; проверена совместимость FFmpeg-фильтра радиосигнала на синтетическом WAV вне репозитория. Добавлены 4 модульных теста с FakeTTS, пока не выполнены в полном checkout (среда не имеет доступа к GitHub через git). Тайминги слов приблизительные, синхронизации губ нет, многоперсонажные референсы ещё не подключены. Длинные реплики исходный видеодвижок может покрыть удержанием последнего кадра; нужны разбивка на шоты и реальная синхронизация. Ника в текущей раскадровке ещё без реплики. Русский GUI и автоматическая установка модели не готовы. Движок по-прежнему выводит вертикальное видео по профилю превью.
