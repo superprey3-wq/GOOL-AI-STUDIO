@@ -18,6 +18,7 @@ def main():
     node("ckpt","CheckpointLoaderSimple",ckpt_name="sd_xl_base_1.0.safetensors")
     node("loader","IPAdapterUnifiedLoader",model=["ckpt",0],preset="PLUS (high strength)")
     model=["loader",0]
+    models={}
     with tempfile.TemporaryDirectory() as td:
         for i,key in enumerate(("kane","ellis")):
             ref=ROOT/"assets"/"characters"/key/"approved.png"
@@ -34,8 +35,8 @@ def main():
             node(key,"LoadImage",image=c.upload(crop_path))
             node(key+"mask","LoadImage",image=c.upload(path))
             node(key+"region","ImageToMask",image=[key+"mask",0],channel="red")
-            node(key+"adapter","IPAdapterAdvanced",model=model,ipadapter=["loader",1],image=[key,0],attn_mask=[key+"region",0],weight=0.85,weight_type="linear",combine_embeds="concat",start_at=0.1,end_at=0.9,embeds_scaling="V only")
-            model=[key+"adapter",0]
+            node(key+"adapter","IPAdapterAdvanced",model=["loader",0],ipadapter=["loader",1],image=[key,0],attn_mask=[key+"region",0],weight=0.85,weight_type="linear",combine_embeds="concat",start_at=0.1,end_at=0.9,embeds_scaling="V only")
+            models[key]=[key+"adapter",0]
         node("pos","CLIPTextEncode",clip=["ckpt",1],text="Wide cinematic environmental shot of an abandoned radio station at night, rusty steel entrance door, cracked concrete walls, forest fog, soft cool frontal fill light, clearly visible faces and clothing, balanced exposure, flashlight illumination, two anthropomorphic animal detectives investigating the entrance, left black panther with entirely black fur and amber eyes, black trench coat, black tie, black gloves, no hat, right shorter red panda wearing a black knitted beanie, burgundy scarf, olive jacket and black gloves watching the forest, natural compact proportions, separate silhouettes, stylized 3D animated mystery film")
         node("neg","CLIPTextEncode",clip=["ckpt",1],text="human face, human hands, bare skin, extra heads, extra limbs, duplicate characters, collage, text, watermark, plain studio background, character reference sheet, elongated legs, quadruped, pet, back view, tiny animal, human silhouette, underexposed faces, red coat on panther")
         pose=Image.new("RGB",(w,h),"black")
@@ -59,8 +60,16 @@ def main():
         node("layout","KSampler",model=["ckpt",0],positive=["guided",0],negative=["guided",1],latent_image=["latent",0],seed=604,steps=30,cfg=7.5,sampler_name="euler",scheduler="normal",denoise=1.0)
         node("layoutdecode","VAEDecode",samples=["layout",0],vae=["ckpt",2])
         node("layoutsave","SaveImage",images=["layoutdecode",0],filename_prefix="gool_layout")
-        node("sample","KSampler",model=model,positive=["guided",0],negative=["guided",1],latent_image=["layout",0],seed=605,steps=25,cfg=6.5,sampler_name="euler",scheduler="normal",denoise=0.65)
-        node("decode","VAEDecode",samples=["sample",0],vae=["ckpt",2])
+        previous=["layout",0]
+        for j,(key,description) in enumerate((
+            ("kane","black panther detective, entirely black feline fur, broad feline muzzle, amber eyes, no white markings, no hat, black trench coat, tie, black gloves"),
+            ("ellis","red panda detective, orange red fur, white cheek markings, black knitted beanie, burgundy scarf, olive jacket, black gloves")
+        )):
+            node(key+"text","CLIPTextEncode",clip=["ckpt",1],text=description+", stylized cinematic 3D animation, soft frontal lighting")
+            node(key+"noise","SetLatentNoiseMask",samples=previous,mask=[key+"region",0])
+            node(key+"refine","KSampler",model=models[key],positive=[key+"text",0],negative=["neg",0],latent_image=[key+"noise",0],seed=605+j,steps=25,cfg=6.5,sampler_name="euler",scheduler="normal",denoise=0.6)
+            previous=[key+"refine",0]
+        node("decode","VAEDecode",samples=previous,vae=["ckpt",2])
         node("save","SaveImage",images=["decode",0],filename_prefix="gool_ipadapter_test")
         dest=ROOT/"outputs"/"ipadapter_test"/(uuid.uuid4().hex+".png")
         dest.parent.mkdir(parents=True,exist_ok=True)
