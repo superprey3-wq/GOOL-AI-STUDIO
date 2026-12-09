@@ -24,7 +24,7 @@ def status():
         now = job.get("finished_at") or time.monotonic()
         return {**job, "log": list(job["log"]), "elapsed_seconds": int(now - job["started_at"]) if job.get("started_at") is not None else None, "stage_seconds": int(now - job["stage_at"]) if job.get("stage_at") is not None else None}
 
-def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro=True):
+def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro=True, resolution=1080, fps=24):
     out = ROOT / "outputs" / ("gool_" + ident)
     env = os.environ.copy()
     env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
@@ -49,6 +49,8 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
                 story_path = out / "story.json"
                 story = json.loads(story_path.read_text(encoding="utf-8"))
                 story["aspect_ratio"] = aspect
+                story["output_resolution"] = resolution
+                story["output_fps"] = fps
                 story["gool_intro"] = intro and episode == "archive13"
                 story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             if review and stage == "keyframes":
@@ -68,7 +70,9 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
             job["log"].append(str(exc))
 
 @router.post("/start/{episode}")
-def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool = True):
+def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool = True, resolution: int = 1080, fps: int = 24):
+    if resolution not in (480, 720, 1080) or fps not in (24, 30, 48, 60):
+        raise HTTPException(400, "Unsupported output settings")
     if aspect not in ("9:16", "16:9", "1:1"):
         raise HTTPException(400, "Unsupported aspect ratio")
     if episode not in EPISODES:
@@ -78,7 +82,7 @@ def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool 
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
         job.update(status="running", stage="audio", progress=0, log=[], id=ident, episode=episode, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
-    threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect, intro), daemon=True).start()
+    threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect, intro, resolution, fps), daemon=True).start()
     return status()
 
 @router.post("/approve-test-refs")
