@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 const BASE = 'http://localhost:7860/gool'
 const stages: Record<string, string> = { script: 'Сценарий', audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
-type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
+type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; repair_source?: string; target_seconds?: number; estimated_video_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
 
 export default function GoolStudio() {
   const [episode, setEpisode] = useState('archive13')
@@ -136,6 +136,7 @@ export default function GoolStudio() {
       <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Проверка раскадровки',script_ready:'Сценарий готов',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
       <p className="text-sm">Прошло: {Math.floor((job.elapsed_seconds ?? 0)/60)} мин {(job.elapsed_seconds ?? 0)%60} сек · этап: {job.stage_seconds ?? 0} сек</p>
       {job.status === 'running' && job.progress > 0 && <p className="text-xs">Грубая оценка остатка по завершённым этапам: {Math.ceil((job.elapsed_seconds ?? 0)*(100-job.progress)/job.progress/60)} мин (этапы имеют разную длительность)</p>}
+      {job.target_seconds != null && job.estimated_video_seconds != null && <p>Цель: {job.target_seconds} сек. · по озвучке: {job.estimated_video_seconds} сек. (без заставки)</p>}
       <progress className="w-full" max={100} value={job.progress}/>
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
       {job.status === 'review' && <div className="space-y-3">
@@ -152,6 +153,7 @@ export default function GoolStudio() {
         <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume')}>Утвердить кадры и начать анимацию</button>
         <button disabled={busy} className="border rounded px-4 py-2 ml-2" onClick={() => void action("/discard-review")}>Закрыть редактор</button>
       </div>}
+      {job.status === 'done' && job.repair_source && <div className="grid grid-cols-2 gap-3"><div><h3>До исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.repair_source+'/video'}/></div><div><h3>После исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.id+'/video'}/></div></div>}
       {job.status === 'done' && <><video key={job.id} controls className="max-h-96 max-w-full" src={BASE + '/video?id=' + job.id}/><a className="underline" href={BASE + '/video?id=' + job.id} download="GOOL.mp4">Сохранить MP4</a></>}
     </div>}
     <div className="space-y-2 border-t border-border-subtle pt-4">
