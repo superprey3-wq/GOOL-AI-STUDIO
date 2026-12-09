@@ -1,0 +1,111 @@
+{
+  "id": "archive13_s01e01_p1",
+  "series": "archive13",
+  "title": "Сигнал. Часть 1",
+  "scenes": [
+    {
+      "cast": [],
+      "prompt": "foggy city at night, rain, close-up of a digital clock reading 23:47, slow camera push",
+      "lines": [
+        {
+          "speaker": "narrator",
+          "text": "В ту ночь город услышал то, что давно должен был забыть."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "kane",
+        "ellis"
+      ],
+      "prompt": "{kane} at his desk, {ellis} enters holding a small recorder, dim detective office",
+      "lines": [
+        {
+          "speaker": "ellis",
+          "text": "Кейн, послушай. Станция не работала сорок лет."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "kane"
+      ],
+      "prompt": "{kane} leans toward radio speaker, close-up, tense amber eyes",
+      "lines": [
+        {
+          "asset": "signal_001"
+        }
+      ]
+    },
+    {
+      "cast": [
+        "ellis"
+      ],
+      "prompt": "{ellis} studies an old map, points at remote forest radio station",
+      "lines": [
+        {
+          "speaker": "ellis",
+          "text": "Передатчик за городом. Поехали?"
+        }
+      ]
+    },
+    {
+      "cast": [],
+      "prompt": "black SUV headlights cut through thick fog on a winding forest road, night, slow tracking shot",
+      "lines": [
+        {
+          "speaker": "narrator",
+          "text": "Через час они были на месте."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "kane",
+        "ellis"
+      ],
+      "prompt": "{kane} and {ellis} approach abandoned radio station, open rusty door, flashlight beams",
+      "lines": [
+        {
+          "speaker": "kane",
+          "text": "Дверь открыта. Держись рядом."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "ellis"
+      ],
+      "prompt": "{ellis} illuminates clean sealed envelope marked 13 on dusty desk beside cassette recorder",
+      "lines": [
+        {
+          "speaker": "ellis",
+          "text": "Всё в пыли. Кроме конверта."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "kane"
+      ],
+      "prompt": "close-up of {kane} gloved paws opening envelope, taking out an old cassette and inserting it into cassette recorder",
+      "lines": [
+        {
+          "speaker": "kane",
+          "text": "Кто-то оставил это для нас."
+        }
+      ]
+    },
+    {
+      "cast": [],
+      "prompt": "extreme close-up of cassette recorder play button being pressed, reels begin turning, cut to black",
+      "lines": [
+        {
+          "speaker": "narrator",
+          "text": ""
+        }
+      ],
+      "end": "cut_to_black_before_recording"
+    }
+  ]
+}
