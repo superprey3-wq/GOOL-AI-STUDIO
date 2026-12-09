@@ -139,6 +139,7 @@ export default function GoolStudio() {
       {job.target_seconds != null && job.estimated_video_seconds != null && <p>Цель: {job.target_seconds} сек. · по озвучке: {job.estimated_video_seconds} сек. (без заставки)</p>}
       <progress className="w-full" max={100} value={job.progress}/>
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
+      {job.status === 'error' && job.id && ['clips','smooth','music','edit'].includes(job.stage) && <button disabled={busy} className="border rounded px-4 py-2" onClick={()=>void action('/retry-render')}>Продолжить после ошибки</button>}
       {job.status === 'review' && <div className="space-y-3">
         <h2 className="font-semibold">Проверьте раскадровку</h2>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
