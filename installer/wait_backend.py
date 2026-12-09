@@ -9,7 +9,7 @@ def wait_backend(timeout=90):
         try:
             with urlopen("http://127.0.0.1:7860/", timeout=2) as response:
                 data = json.load(response)
-            if data.get("name") == "AI Video Studio Backend" and data.get("status") == "running":
+            if isinstance(data, dict) and data.get("name") == "AI Video Studio Backend" and data.get("status") == "running":
                 return True
         except (OSError, ValueError):
             pass
@@ -18,6 +18,9 @@ def wait_backend(timeout=90):
 
 
 if __name__ == "__main__":
-    ready = wait_backend()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--timeout", type=float, default=90)
+    ready = wait_backend(parser.parse_args().timeout)
     print("Backend ready" if ready else "Backend did not become ready; inspect backend console.")
     raise SystemExit(0 if ready else 1)
