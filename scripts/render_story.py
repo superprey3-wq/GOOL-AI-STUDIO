@@ -264,7 +264,7 @@ def stage_clips(story, out: Path, only=None, steps=20, **_):
             prompt += cast_guard(cast_of(sc, story), story)
             prompt += " Preserve the starting image identities, clothing and character count throughout the shot."
         start = None
-        if sc.get("continue", story.get("continue_from_previous", False)) and i > 1:
+        if not sc.get("gool_force_keyframe") and sc.get("continue", story.get("continue_from_previous", False)) and i > 1:
             prev = out / "clips" / f"{i - 1:02d}.mp4"
             if prev.exists():
                 start = last_frame(prev, out / "keyframes" / f"{i:02d}_from_prev.png")
