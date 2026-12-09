@@ -63,7 +63,12 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
                         job["target_seconds"] = requested
                         job["estimated_video_seconds"] = round(actual, 1)
                     if requested and abs(actual-requested) > max(3, requested*.15):
-                        raise ValueError(f"Script timing {actual:.1f}s differs from target {requested}s; revise script before GPU rendering")
+                        revised = json.loads(Path(script_path).read_text(encoding="utf-8"))
+                        with lock:
+                            drafts[revised["id"]] = revised
+                            job.update(status="script_ready", script=revised, finished_at=time.monotonic())
+                            job["log"].append("Хронометраж не совпадает. Исправьте сценарий или создайте новый; GPU не запускался.")
+                        return
                 story["gool_intro"] = intro and episode == "archive13"
                 story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             if review and stage == "keyframes":
