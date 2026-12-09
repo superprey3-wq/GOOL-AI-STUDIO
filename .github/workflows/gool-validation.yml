@@ -25,3 +25,23 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - working-directory: app/frontend
         run: npx tsc --noEmit
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m compileall -q gool app/backend installer scripts
+      - run: python gool/compile_episode.py gool/episodes/archive13_s01e01_p1.json --check
+      - run: python gool/compile_episode.py gool/episodes/relationships_s01e01.json --check
+      - run: python -m unittest gool.test_dialogue gool.test_reference_library installer.test_system_check installer.test_bootstrap -v
+      - working-directory: app/frontend
+        run: npm ci
+      - working-directory: app/frontend
+        run: npm run build:renderer
+      - working-directory: app/frontend
+        run: node -e "const fs=require('fs'); if(!fs.existsSync('node_modules/electron/dist/electron.exe')) process.exit(1)"
