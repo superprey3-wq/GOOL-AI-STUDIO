@@ -258,6 +258,8 @@ def stage_clips(story, out: Path, only=None, steps=20, **_):
         if not wanted(i, dest, only):
             continue
         prompt = fill(sc["prompt"], story) + ", " + story["style"]
+        if sc.get("keyframe") and sc["keyframe"] != sc["prompt"]:
+            prompt += ". Corrected visual description: " + fill(sc["keyframe"], story)
         if story.get("gool_audio"):
             prompt += cast_guard(cast_of(sc, story), story)
             prompt += " Preserve the starting image identities, clothing and character count throughout the shot."
