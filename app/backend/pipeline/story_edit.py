@@ -132,15 +132,19 @@ def build_ass(chunks: list[list[dict]], width: int, height: int,
 
     Colours are ASS &HBBGGRR&: white text, black outline, highlight defaults to amber.
     """
+    # Fit captions inside the safe area, including portrait video.
+    size = min(size, max(12, round(width * 0.045)))
+    margin_v = min(margin_v, round(height * 0.16))
+    margin_h = round(width * 0.10)
     head = (
-        "[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
+        "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
         f"PlayResX: {width}\nPlayResY: {height}\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
         "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Cap,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,"
-        f"-1,0,0,0,100,100,0,0,1,6,2,2,60,60,{margin_v},1\n\n"
+        f"-1,0,0,0,100,100,0,0,1,6,2,2,{margin_h},{margin_h},{margin_v},1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
