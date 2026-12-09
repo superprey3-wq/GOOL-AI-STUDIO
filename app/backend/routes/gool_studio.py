@@ -24,13 +24,15 @@ def status():
         now = job.get("finished_at") or time.monotonic()
         return {**job, "log": list(job["log"]), "elapsed_seconds": int(now - job["started_at"]) if job.get("started_at") is not None else None, "stage_seconds": int(now - job["stage_at"]) if job.get("stage_at") is not None else None}
 
-def run_episode(episode, ident):
+def run_episode(episode, ident, review=False, resume=False):
     out = ROOT / "outputs" / ("gool_" + ident)
     env = os.environ.copy()
     env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
     env["PYTHONUTF8"] = "1"
     try:
         for index, stage in enumerate(STAGES):
+            if resume and index < 3:
+                continue
             with lock:
                 job.update(stage=stage, stage_at=time.monotonic(), progress=round(index * 100 / len(STAGES)))
             if stage == "audio":
@@ -43,6 +45,10 @@ def run_episode(episode, ident):
                         job["log"] = (job["log"] + [line.rstrip()])[-100:]
                 if proc.wait():
                     raise RuntimeError(f"Stage {stage} failed: exit {proc.returncode}")
+            if review and stage == "keyframes":
+                with lock:
+                    job.update(status="review", progress=round(300 / len(STAGES)))
+                return
         if not (out / "final.mp4").is_file():
             raise RuntimeError("Final MP4 missing")
         with lock:
@@ -53,15 +59,15 @@ def run_episode(episode, ident):
             job["log"].append(str(exc))
 
 @router.post("/start/{episode}")
-def start(episode: str):
+def start(episode: str, review: bool = False):
     if episode not in EPISODES:
         raise HTTPException(404, "Unknown episode")
     with lock:
-        if job["status"] == "running":
+        if job["status"] in ("running", "review"):
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
-        job.update(status="running", stage="audio", progress=0, log=[], id=ident, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
-    threading.Thread(target=run_episode, args=(episode, ident), daemon=True).start()
+        job.update(status="running", stage="audio", progress=0, log=[], id=ident, episode=episode, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+    threading.Thread(target=run_episode, args=(episode, ident, review), daemon=True).start()
     return status()
 
 @router.post("/approve-test-refs")
@@ -81,3 +87,62 @@ def video():
             raise HTTPException(404, "Render not ready")
         path = ROOT / "outputs" / ("gool_" + job["id"]) / "final.mp4"
     return FileResponse(path, media_type="video/mp4")
+
+@router.get("/frames")
+def frames():
+    with lock:
+        if job["status"] != "review":
+            raise HTTPException(409, "Storyboard not ready")
+        out = ROOT / "outputs" / ("gool_" + job["id"])
+        story = json.loads((out / "story.json").read_text(encoding="utf-8"))
+        return [{"number": i, "prompt": sc.get("keyframe", sc["prompt"])}
+                for i, sc in enumerate(story["scenes"], 1)]
+
+@router.get("/frames/{number}")
+def frame(number: int):
+    with lock:
+        if job["status"] != "review" or number < 1:
+            raise HTTPException(404, "Frame unavailable")
+        path = ROOT / "outputs" / ("gool_" + job["id"]) / "keyframes" / f"{number:02d}.png"
+        if not path.is_file():
+            raise HTTPException(404, "Frame unavailable")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+@router.post("/resume")
+def resume():
+    with lock:
+        if job["status"] != "review":
+            raise HTTPException(409, "Storyboard not ready")
+        episode, ident = job["episode"], job["id"]
+        job.update(status="running")
+    threading.Thread(target=run_episode, args=(episode, ident, False, True), daemon=True).start()
+    return status()
+
+@router.post("/frames/{number}/regenerate")
+def regenerate(number: int):
+    with lock:
+        if job["status"] != "review":
+            raise HTTPException(409, "Storyboard not ready")
+        out = ROOT / "outputs" / ("gool_" + job["id"])
+        story_path = out / "story.json"
+        story = json.loads(story_path.read_text(encoding="utf-8"))
+        if not 1 <= number <= len(story["scenes"]):
+            raise HTTPException(404, "Unknown scene")
+        sc = story["scenes"][number - 1]
+        sc["keyframe_seed"] = int(sc.get("keyframe_seed", 2000 + number)) + 1
+        story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
+        job.update(status="running", stage="keyframes", stage_at=time.monotonic())
+    def worker():
+        try:
+            env = os.environ.copy()
+            env["PYTHONUTF8"] = "1"
+            env["PATH"] = str(ROOT / "app/runtime/ffmpeg") + os.pathsep + env.get("PATH", "")
+            subprocess.run([sys.executable, str(ROOT / "scripts/render_story.py"), str(story_path), "--out", str(out), "--stage", "keyframes", "--only", str(number)], cwd=ROOT, env=env, check=True)
+        except Exception as exc:
+            with lock:
+                job["log"].append(str(exc))
+        finally:
+            with lock:
+                job.update(status="review")
+    threading.Thread(target=worker, daemon=True).start()
+    return status()
