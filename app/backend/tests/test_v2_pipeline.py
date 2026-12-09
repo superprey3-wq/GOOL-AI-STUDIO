@@ -94,7 +94,19 @@ def test_music_length_clamped():
     tpl = C.load_workflow("ace_step_music.json")
     assert music_client.build_workflow(tpl, "x", 1)["latent"]["inputs"]["seconds"] == 5.0
     assert music_client.build_workflow(tpl, "x", 10_000)["latent"]["inputs"]["seconds"] == 600.0
-    assert music_client.build_workflow(tpl, "x", 79.3)["positive"]["inputs"]["lyrics"] == "[inst]"
+    assert music_client.build_workflow(tpl, "x", 79.3)["positive"]["inputs"]["lyrics"] == "[instrumental]"
+
+
+def test_verified_gpu_defaults():
+    wan = C.load_workflow("wan22_ti2v_5b_gguf.json")
+    assert wan["sampler"]["inputs"]["sampler_name"] == "euler"
+    assert wan["save"]["inputs"]["codec"] == "h264"
+    rife = C.load_workflow("rife_upscale.json")
+    assert rife["rife"]["inputs"]["dtype"] == "float32"
+    music = music_client.build_workflow(C.load_workflow("ace_step_music.json"), "dark ambient", 15)
+    assert music["sampler"]["inputs"]["model"] == ["ckpt", 0]
+    assert music["sampler"]["inputs"]["steps"] == 30
+    _links_resolve(music)
 
 
 def test_set_inputs_rejects_unknown_node():
