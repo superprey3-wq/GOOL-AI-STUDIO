@@ -23,7 +23,7 @@ def main():
         for i,key in enumerate(("kane","ellis")):
             ref=ROOT/"assets"/"characters"/key/"approved.png"
             mask=Image.new("RGB",(w,h),"black")
-            mask.paste("white",((25 if i==0 else 300),(260 if i==0 else 365),(285 if i==0 else 555),925))
+            mask.paste("white",((25 if i==0 else 300),(185 if i==0 else 290),(285 if i==0 else 555),925))
             mask=mask.filter(ImageFilter.GaussianBlur(12))
             path=Path(td)/f"{key}.png"
             mask.save(path)
@@ -66,8 +66,9 @@ def main():
             ("ellis","red panda detective, orange red fur, white cheek markings, black knitted beanie, burgundy scarf, olive jacket, black gloves")
         )):
             node(key+"text","CLIPTextEncode",clip=["ckpt",1],text=description+", stylized cinematic 3D animation, soft frontal lighting")
+            node(key+"negative","CLIPTextEncode",clip=["ckpt",1],text=("hat, cap, beanie, white muzzle, raccoon, red panda" if key=="kane" else "bare head, missing hat, black panther")+", extra limbs, human hands, duplicate character")
             node(key+"noise","SetLatentNoiseMask",samples=previous,mask=[key+"region",0])
-            node(key+"refine","KSampler",model=models[key],positive=[key+"text",0],negative=["neg",0],latent_image=[key+"noise",0],seed=605+j,steps=25,cfg=6.5,sampler_name="euler",scheduler="normal",denoise=0.6)
+            node(key+"refine","KSampler",model=models[key],positive=[key+"text",0],negative=[key+"negative",0],latent_image=[key+"noise",0],seed=605+j,steps=25,cfg=6.5,sampler_name="euler",scheduler="normal",denoise=0.7)
             previous=[key+"refine",0]
         node("decode","VAEDecode",samples=previous,vae=["ckpt",2])
         node("save","SaveImage",images=["decode",0],filename_prefix="gool_ipadapter_test")
