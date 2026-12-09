@@ -55,6 +55,15 @@ export default function GoolStudio() {
     } catch (e) { setError(String(e)) }
     finally { setBusy(false) }
   }
+  async function uploadFrame(number: number, file: File) {
+    setBusy(true); setError('')
+    try {
+      const res = await fetch(BASE + '/frames/' + number + '/image', {method:'PUT', headers:{'Content-Type':'application/octet-stream'}, body:file})
+      if (!res.ok) throw new Error(await res.text())
+      setRevision(v => v + 1)
+    } catch(e) { setError(String(e)) }
+    finally { setBusy(false) }
+  }
   const disabled = busy || !job || (job.status === 'running' || job.status === 'review')
   return <section className="h-full overflow-auto p-6 space-y-4">
     <h1 className="text-xl font-semibold">GOOL AI STUDIO — мультсериалы</h1>
@@ -96,6 +105,7 @@ export default function GoolStudio() {
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
             <img className="w-full max-h-80 object-contain" src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
             <p>Сцена {frame.number}</p>
+            <label className="block text-xs">Заменить своим изображением<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if(file) void uploadFrame(frame.number,file) }}/></label>
             <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={4} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
             <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
           </article>)}
