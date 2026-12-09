@@ -24,6 +24,17 @@ export default function GoolStudio() {
   const [repairStart, setRepairStart] = useState("0")
   const [repairEnd, setRepairEnd] = useState("2")
   const [replacement, setReplacement] = useState<File | null>(null)
+  async function importVideo(file: File) {
+    setBusy(true); setError("")
+    try {
+      const res = await fetch(BASE + "/projects/import", {method:"POST", headers:{"Content-Type":"application/octet-stream"}, body:file})
+      if (!res.ok) throw new Error(await res.text())
+      const data = await res.json()
+      const library = await fetch(BASE + "/projects")
+      if (!library.ok) throw new Error(await library.text())
+      setProjects(await library.json()); setSelectedProject(data.id)
+    } catch(e) {setError(String(e))} finally {setBusy(false)}
+  }
   async function repairVideo() {
     if (!replacement || !selectedProject) return
     setBusy(true); setError("")
@@ -109,6 +120,7 @@ export default function GoolStudio() {
     {job && <div className="space-y-2">
       <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Проверка раскадровки',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
       <p className="text-sm">Прошло: {Math.floor((job.elapsed_seconds ?? 0)/60)} мин {(job.elapsed_seconds ?? 0)%60} сек · этап: {job.stage_seconds ?? 0} сек</p>
+      {job.status === 'running' && job.progress > 0 && <p className="text-xs">Грубая оценка остатка по завершённым этапам: {Math.ceil((job.elapsed_seconds ?? 0)*(100-job.progress)/job.progress/60)} мин (этапы имеют разную длительность)</p>}
       <progress className="w-full" max={100} value={job.progress}/>
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
       {job.status === 'review' && <div className="space-y-3">
@@ -129,6 +141,7 @@ export default function GoolStudio() {
     </div>}
     <div className="space-y-2 border-t border-border-subtle pt-4">
       <h2 className="font-semibold">Библиотека мультфильмов</h2>
+      <label className="block">Импорт MP4 (до 200 МБ)<input type="file" accept="video/mp4" disabled={disabled} onChange={e=>{const file=e.target.files?.[0]; if(file) void importVideo(file)}}/></label>
       <select className="bg-bg-surface border rounded p-2 max-w-full" value={selectedProject} onChange={e => setSelectedProject(e.target.value)}>
         <option value="">Выберите сохранённый проект</option>
         {projects.map(p => <option key={p.id} value={p.id}>{new Date(p.modified*1000).toLocaleString('ru-RU')} — {p.id.slice(0,8)}</option>)}
