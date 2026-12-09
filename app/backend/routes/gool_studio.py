@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Body
 from fastapi.responses import FileResponse
 from gool.reference_library import install
 
@@ -130,7 +130,7 @@ def resume():
     return status()
 
 @router.post("/frames/{number}/regenerate")
-def regenerate(number: int):
+def regenerate(number: int, prompt: str | None = Body(default=None, embed=True)):
     with lock:
         if job["status"] != "review":
             raise HTTPException(409, "Storyboard not ready")
@@ -140,6 +140,10 @@ def regenerate(number: int):
         if not 1 <= number <= len(story["scenes"]):
             raise HTTPException(404, "Unknown scene")
         sc = story["scenes"][number - 1]
+        if prompt is not None:
+            if not prompt.strip() or len(prompt) > 4000:
+                raise HTTPException(400, "Invalid scene description")
+            sc["keyframe"] = prompt.strip()
         sc["keyframe_seed"] = int(sc.get("keyframe_seed", 2000 + number)) + 1
         story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
         job.update(status="running", stage="keyframes", stage_at=time.monotonic())
@@ -157,3 +161,24 @@ def regenerate(number: int):
                 job.update(status="review")
     threading.Thread(target=worker, daemon=True).start()
     return status()
+
+@router.get("/projects")
+def projects():
+    result = []
+    for out in (ROOT / "outputs").glob("gool_*"):
+        if not out.is_dir() or not (out / "story.json").is_file() or not (out / "final.mp4").is_file():
+            continue
+        ident = out.name.removeprefix("gool_")
+        if len(ident) != 32 or any(c not in "0123456789abcdef" for c in ident):
+            continue
+        result.append({"id": ident, "modified": (out / "final.mp4").stat().st_mtime})
+    return sorted(result, key=lambda p: p["modified"], reverse=True)
+
+@router.get("/projects/{ident}/video")
+def project_video(ident: str):
+    if len(ident) != 32 or any(c not in "0123456789abcdef" for c in ident):
+        raise HTTPException(404, "Unknown project")
+    path = ROOT / "outputs" / ("gool_" + ident) / "final.mp4"
+    if not path.is_file():
+        raise HTTPException(404, "Video unavailable")
+    return FileResponse(path, media_type="video/mp4")
