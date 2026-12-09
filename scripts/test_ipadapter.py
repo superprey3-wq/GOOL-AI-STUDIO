@@ -25,15 +25,20 @@ def main():
             mask.paste("white",(i*w//2,0,(i+1)*w//2,h))
             path=Path(td)/f"{key}.png"
             mask.save(path)
-            node(key,"LoadImage",image=c.upload(ref))
+            with Image.open(ref) as original:
+                rw,rh=original.size
+                cropped=original.convert("RGB").crop((0,0,rw,round(rh*0.55)))
+                crop_path=Path(td)/f"{key}_portrait.png"
+                cropped.save(crop_path)
+            node(key,"LoadImage",image=c.upload(crop_path))
             node(key+"mask","LoadImage",image=c.upload(path))
             node(key+"region","ImageToMask",image=[key+"mask",0],channel="red")
-            node(key+"adapter","IPAdapterAdvanced",model=model,ipadapter=["loader",1],image=[key,0],attn_mask=[key+"region",0],weight=0.65,weight_type="linear",combine_embeds="concat",start_at=0.0,end_at=0.8,embeds_scaling="V only")
+            node(key+"adapter","IPAdapterAdvanced",model=model,ipadapter=["loader",1],image=[key,0],attn_mask=[key+"region",0],weight=0.55,weight_type="linear",combine_embeds="concat",start_at=0.2,end_at=0.9,embeds_scaling="V only")
             model=[key+"adapter",0]
         node("pos","CLIPTextEncode",clip=["ckpt",1],text="Wide cinematic environmental shot of an abandoned radio station at night, rusty steel entrance door, cracked concrete walls, forest fog, flashlight illumination, two anthropomorphic animal detectives investigating the entrance, left black panther in dark trench coat and black gloves reaching toward the rusty door, right shorter red panda wearing a black knitted beanie, burgundy scarf, olive jacket and black gloves watching the forest, natural compact proportions, separate silhouettes, stylized 3D animated mystery film")
         node("neg","CLIPTextEncode",clip=["ckpt",1],text="human face, human hands, bare skin, extra heads, extra limbs, duplicate characters, collage, text, watermark, plain studio background, character reference sheet, elongated legs")
         node("latent","EmptyLatentImage",width=w,height=h,batch_size=1)
-        node("sample","KSampler",model=model,positive=["pos",0],negative=["neg",0],latent_image=["latent",0],seed=601,steps=25,cfg=6.0,sampler_name="euler",scheduler="normal",denoise=1.0)
+        node("sample","KSampler",model=model,positive=["pos",0],negative=["neg",0],latent_image=["latent",0],seed=602,steps=25,cfg=6.0,sampler_name="euler",scheduler="normal",denoise=1.0)
         node("decode","VAEDecode",samples=["sample",0],vae=["ckpt",2])
         node("save","SaveImage",images=["decode",0],filename_prefix="gool_ipadapter_test")
         dest=ROOT/"outputs"/"ipadapter_test"/(uuid.uuid4().hex+".png")
