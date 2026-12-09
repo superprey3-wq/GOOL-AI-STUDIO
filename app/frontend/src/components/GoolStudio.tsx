@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 
 const BASE = 'http://localhost:7860/gool'
 const stages: Record<string, string> = { script: 'Сценарий', audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
-type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; repair_source?: string; target_seconds?: number; estimated_video_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
+type Job = { frame_error?: string; status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; repair_source?: string; target_seconds?: number; estimated_video_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
 
 function editingDraft(raw: string): NonNullable<Job["script"]> | null { try { return JSON.parse(raw) } catch { return null } }
 
@@ -25,6 +26,28 @@ function StudioPlayer({src, fps, onMark}: {src:string; fps:number; onMark?:(time
     </div>
     <p className="text-xs">Шаг кадра рассчитан по выбранному FPS.</p>
   </div>
+}
+
+function RegionRepair({src, busy, onRepair}: {src:string;busy:boolean;onRepair:(payload:{prompt:string;region:number[];character:string|null})=>void}) {
+  const [start,setStart]=useState<number[]|null>(null)
+  const [region,setRegion]=useState<number[]|null>(null)
+  const [prompt,setPrompt]=useState('')
+  const [character,setCharacter]=useState('')
+  function point(e: PointerEvent<HTMLDivElement>) {
+    const b=e.currentTarget.getBoundingClientRect()
+    return [Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)),Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))]
+  }
+  function update(a:number[],b:number[]) {setRegion([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])])}
+  return <details className="border rounded p-2"><summary>Исправить область кадра</summary>
+    <p className="text-xs">Выделите прямоугольник мышью.</p>
+    <div className="relative select-none" style={{touchAction:'none'}} onPointerDown={e=>{if(busy)return;e.currentTarget.setPointerCapture(e.pointerId);const p=point(e);setStart(p);update(p,p)}} onPointerMove={e=>{if(start)update(start,point(e))}} onPointerUp={e=>{if(start)update(start,point(e));setStart(null)}} onPointerCancel={()=>setStart(null)}>
+      <img src={src} draggable={false} className="block w-full" alt="Выделение области"/>
+      {region && <div className="absolute border-2 border-yellow-400 pointer-events-none" style={{left:region[0]*100+'%',top:region[1]*100+'%',width:(region[2]-region[0])*100+'%',height:(region[3]-region[1])*100+'%'}}/>}
+    </div>
+    <textarea className="block w-full bg-bg-surface border rounded p-2" placeholder="Что должно быть в выделенной области (лучше по-английски)" value={prompt} onChange={e=>setPrompt(e.target.value)}/>
+    <select className="bg-bg-surface border rounded p-2" value={character} onChange={e=>setCharacter(e.target.value)}><option value="">Без эталона</option><option value="kane">Кейн</option><option value="ellis">Элис</option></select>
+    <button className="border rounded p-2" disabled={busy||!prompt.trim()||!region||region[2]-region[0]<0.03||region[3]-region[1]<0.03} onClick={()=>{if(region)onRepair({prompt,region,character:character||null})}}>Исправить выделенное</button>
+  </details>
 }
 
 export default function GoolStudio() {
@@ -185,6 +208,7 @@ export default function GoolStudio() {
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
       {job.status === 'error' && job.id && ['clips','smooth','music','edit'].includes(job.stage) && <button disabled={busy} className="border rounded px-4 py-2" onClick={()=>void action('/retry-render')}>Продолжить после ошибки</button>}
       {job.status === 'review' && <div ref={reviewPanel} className="space-y-3">
+        {job.frame_error && <p className="text-red-400">{job.frame_error}</p>}
         <h2 className="font-semibold">Проверьте раскадровку</h2><label className="flex gap-2"><input type="checkbox" checked={largeFrames} onChange={e=>setLargeFrames(e.target.checked)}/>Увеличенные кадры</label><label className="flex gap-2"><input type="checkbox" checked={intro} onChange={e=>setIntro(e.target.checked)}/>Добавить заставку «Архив 13» (5 секунд)</label>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
@@ -193,6 +217,7 @@ export default function GoolStudio() {
             <label className="block text-xs">Заменить своим изображением<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if(file) void uploadFrame(frame.number,file) }}/></label>
             <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={3} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
             <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
+            <RegionRepair src={BASE + "/frames/" + frame.number + "?v=" + revision} busy={busy} onRepair={payload=>void action("/frames/"+frame.number+"/repair",payload)}/>
           </article>)}
         </div>
         <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume?intro='+intro)}>Утвердить кадры и начать анимацию</button>
