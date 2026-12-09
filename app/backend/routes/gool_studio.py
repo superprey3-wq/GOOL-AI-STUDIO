@@ -374,3 +374,19 @@ def render_script(ident: str, review: bool = True, aspect: str = "9:16",
                    episode=story["series"], started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     threading.Thread(target=run_episode,args=(story["series"],new_id,review,False,aspect,intro,resolution,fps,path),daemon=True).start()
     return status()
+
+@router.post("/retry-render")
+def retry_render():
+    with lock:
+        if job["status"] != "error" or not job.get("id"):
+            raise HTTPException(409, "No failed render to resume")
+        ident = job["id"]
+        out = ROOT / "outputs" / ("gool_" + ident)
+        if not (out / "story.json").is_file() or not (out / "audio/durations.json").is_file():
+            raise HTTPException(409, "Audio preparation incomplete; start a new render")
+        if job.get("stage") not in ("clips", "smooth", "music", "edit"):
+            raise HTTPException(409, "Only animation or montage failures can be resumed")
+        episode = job.get("episode")
+        job.update(status="running", finished_at=None, stage_at=time.monotonic())
+    threading.Thread(target=run_episode, args=(episode, ident, False, True), daemon=True).start()
+    return status()
