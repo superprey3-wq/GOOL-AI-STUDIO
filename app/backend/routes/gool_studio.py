@@ -366,6 +366,8 @@ def render_script(ident: str, review: bool = True, aspect: str = "9:16",
     with lock:
         if job["status"] in ("running","review"):
             raise HTTPException(409, "Another project is active")
+        if job["status"] != "script_ready" or job.get("script", {}).get("id") != ident:
+            raise HTTPException(409, "Select the current draft before rendering")
         story = drafts.get(ident)
         if story is None:
             raise HTTPException(404, "Draft unavailable")
@@ -403,7 +405,7 @@ def retry_render():
 def edit_script(ident: str, revised: dict = Body(...)):
     from gool.compile_episode import compile_episode, read_json
     with lock:
-        if job["status"] != "script_ready" or ident not in drafts:
+        if job["status"] != "script_ready" or ident not in drafts or job.get("script", {}).get("id") != ident:
             raise HTTPException(409, "Draft not ready")
         original = drafts[ident]
         candidate = {**original, **{k: revised[k] for k in ("title","scenes","continuity_summary") if k in revised}}
