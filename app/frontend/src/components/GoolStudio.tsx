@@ -1,10 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const BASE = 'http://localhost:7860/gool'
 const stages: Record<string, string> = { script: 'Сценарий', audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
 type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; repair_source?: string; target_seconds?: number; estimated_video_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
 
 function editingDraft(raw: string): NonNullable<Job["script"]> | null { try { return JSON.parse(raw) } catch { return null } }
+
+function StudioPlayer({src, fps, onMark}: {src:string; fps:number; onMark?:(time:number,end:boolean)=>void}) {
+  const video = useRef<HTMLVideoElement>(null)
+  const [time,setTime] = useState(0)
+  const [duration,setDuration] = useState(0)
+  const [error,setError] = useState('')
+  function seek(t:number) { if(video.current && Number.isFinite(video.current.duration)) video.current.currentTime=Math.max(0,Math.min(video.current.duration,t)) }
+  return <div className="rounded border border-border-subtle p-3 space-y-2 bg-black text-white">
+    <video ref={video} controls playsInline preload="metadata" className="w-full object-contain" style={{height:'min(60vh, 640px)'}} src={src} onLoadedMetadata={e=>setDuration(e.currentTarget.duration)} onTimeUpdate={e=>setTime(e.currentTarget.currentTime)} onError={()=>setError('Не удалось воспроизвести видео. Проверьте доступность файла и кодек MP4.')}/>
+    {error && <p className="text-red-400">{error}</p>}
+    <input aria-label="Временная шкала" type="range" className="w-full" min={0} max={duration || 0} step={0.01} value={time} onChange={e=>seek(Number(e.target.value))}/>
+    <div className="flex flex-wrap gap-2 items-center">
+      <span>{time.toFixed(2)} / {duration.toFixed(2)} сек.</span>
+      <button className="border rounded p-2" onClick={()=>{video.current?.pause();seek(time-1/fps)}}>− кадр</button>
+      <button className="border rounded p-2" onClick={()=>{video.current?.pause();seek(time+1/fps)}}>+ кадр</button>
+      <button className="border rounded p-2" onClick={()=>{void video.current?.requestFullscreen().catch(e=>setError(String(e)))}}>На весь экран</button>
+      {onMark && <><button className="border rounded p-2" onClick={()=>onMark(time,false)}>Начало фрагмента</button><button className="border rounded p-2" onClick={()=>onMark(time,true)}>Конец фрагмента</button></>}
+    </div>
+    <p className="text-xs">Шаг кадра рассчитан по выбранному FPS.</p>
+  </div>
+}
 
 export default function GoolStudio() {
   const [episode, setEpisode] = useState('archive13')
@@ -109,7 +130,7 @@ export default function GoolStudio() {
   }
   const disabled = busy || !job || (job.status === 'running' || job.status === 'review')
   const quality = "?review=" + review + "&aspect=" + encodeURIComponent(aspect) + "&intro=" + intro + "&resolution=" + resolution + "&fps=" + fps
-  return <section className="h-full overflow-auto p-6 space-y-4">
+  return <section className="h-full overflow-auto p-6 space-y-4" style={{colorScheme:"dark"}}>
     <h1 className="text-xl font-semibold">GOOL AI STUDIO — мультсериалы</h1>
     <p className="text-sm text-text-muted">Локальная генерация эпизода: от озвучки до MP4. Экспериментальный режим.</p>
     <div className="grid grid-cols-2 gap-3">
@@ -164,7 +185,7 @@ export default function GoolStudio() {
         <h2 className="font-semibold">Проверьте раскадровку</h2>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
-            <img className="w-full max-h-80 object-contain" src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
+            <img className="w-full max-h-80 object-contain" onError={e=>{e.currentTarget.alt="Не удалось загрузить кадр "+frame.number}} src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
             <p>Сцена {frame.number}</p>
             <label className="block text-xs">Заменить своим изображением<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if(file) void uploadFrame(frame.number,file) }}/></label>
             <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={4} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
@@ -175,7 +196,7 @@ export default function GoolStudio() {
         <button disabled={busy} className="border rounded px-4 py-2 ml-2" onClick={() => void action("/discard-review")}>Закрыть редактор</button>
       </div>}
       {job.status === 'done' && job.repair_source && <div className="grid grid-cols-2 gap-3"><div><h3>До исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.repair_source+'/video'}/></div><div><h3>После исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.id+'/video'}/></div></div>}
-      {job.status === 'done' && <><video key={job.id} controls className="max-h-96 max-w-full" src={BASE + '/video?id=' + job.id}/><a className="underline" href={BASE + '/video?id=' + job.id} download="GOOL.mp4">Сохранить MP4</a></>}
+      {job.status === 'done' && <><StudioPlayer key={job.id} fps={Number(fps)} src={BASE + '/video?id=' + job.id}/><a className="underline" href={BASE + '/video?id=' + job.id} download="GOOL.mp4">Сохранить MP4</a></>}
     </div>}
     <div className="space-y-2 border-t border-border-subtle pt-4">
       <h2 className="font-semibold">Библиотека мультфильмов</h2>
@@ -184,7 +205,7 @@ export default function GoolStudio() {
         <option value="">Выберите сохранённый проект</option>
         {projects.map(p => <option key={p.id} value={p.id}>{new Date(p.modified*1000).toLocaleString('ru-RU')} — {p.id.slice(0,8)}</option>)}
       </select>
-      {selectedProject && <><video key={selectedProject} controls className="max-h-96 max-w-full" src={BASE + '/projects/' + selectedProject + '/video'}/><button disabled={disabled || !projects.find(p=>p.id===selectedProject)?.editable} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>Исправить сцены (создать копию)</button><div className="space-y-2 border rounded p-3"><h3>GOOL AI REPAIR — заменить фрагмент</h3><label>Начало, сек <input type="number" min="0" step="0.1" value={repairStart} onChange={e=>setRepairStart(e.target.value)}/></label><label>Конец, сек <input type="number" min="0" step="0.1" value={repairEnd} onChange={e=>setRepairEnd(e.target.value)}/></label><input type="file" accept="video/mp4" onChange={e=>setReplacement(e.target.files?.[0] ?? null)}/><button disabled={disabled || !replacement || Number(repairStart)<0 || Number(repairEnd)<=Number(repairStart)} onClick={()=>void repairVideo()} className="border rounded px-4 py-2">Заменить фрагмент и сохранить копию</button></div></>}
+      {selectedProject && <><StudioPlayer key={selectedProject} fps={Number(fps)} src={BASE + '/projects/' + selectedProject + '/video'} onMark={(t,end)=>end?setRepairEnd(t.toFixed(2)):setRepairStart(t.toFixed(2))}/><button disabled={disabled || !projects.find(p=>p.id===selectedProject)?.editable} className="border rounded px-4 py-2" onClick={() => void action("/projects/" + selectedProject + "/edit")}>Исправить сцены (создать копию)</button><div className="space-y-2 border rounded p-3"><h3>GOOL AI REPAIR — заменить фрагмент</h3><label>Начало, сек <input type="number" min="0" step="0.1" value={repairStart} onChange={e=>setRepairStart(e.target.value)}/></label><label>Конец, сек <input type="number" min="0" step="0.1" value={repairEnd} onChange={e=>setRepairEnd(e.target.value)}/></label><input type="file" accept="video/mp4" onChange={e=>setReplacement(e.target.files?.[0] ?? null)}/><button disabled={disabled || !replacement || Number(repairStart)<0 || Number(repairEnd)<=Number(repairStart)} onClick={()=>void repairVideo()} className="border rounded px-4 py-2">Заменить фрагмент и сохранить копию</button></div></>}
     </div>
   </section>
 }
