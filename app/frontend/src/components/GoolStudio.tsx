@@ -12,6 +12,7 @@ export default function GoolStudio() {
   const [busy, setBusy] = useState(false)
   const [approved, setApproved] = useState(false)
   const [review, setReview] = useState(true)
+  const [aspect, setAspect] = useState('9:16')
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
   useEffect(() => {
@@ -52,6 +53,13 @@ export default function GoolStudio() {
     <div className="grid grid-cols-2 gap-3">
       {[['archive13','Архив 13','Мистический детектив'],['relationships','Зверские отношения','Романтическая комедия']].map(([id,title,desc]) => <button key={id} disabled={disabled} onClick={() => setEpisode(id)} aria-pressed={episode === id} className={'text-left rounded border p-4 ' + (episode === id ? 'border-accent' : 'border-border-subtle')}><strong>{title}</strong><p className="text-sm text-text-muted">{desc}</p></button>)}
     </div>
+    <label className="block space-y-1"><span>Формат публикации</span>
+      <select className="block bg-bg-surface border border-border-subtle rounded p-2" value={aspect} disabled={disabled} onChange={e => setAspect(e.target.value)}>
+        <option value="9:16">9:16 — Reels, Shorts, Telegram (1080 × 1920)</option>
+        <option value="16:9">16:9 — YouTube, Telegram (1920 × 1080)</option>
+        <option value="1:1">1:1 — квадрат (1080 × 1080)</option>
+      </select>
+    </label>
     <label className="flex gap-2 items-center"><input type="checkbox" checked={review} disabled={disabled} onChange={e => setReview(e.target.checked)}/>Режиссёрский режим — проверить кадры перед анимацией</label>
     <select className="bg-bg-surface border border-border-subtle rounded p-2" value={episode} onChange={e => setEpisode(e.target.value)} disabled={disabled}>
       <option value="archive13">Архив 13 — серия 1, часть 1</option>
@@ -59,7 +67,7 @@ export default function GoolStudio() {
     </select>
     <div className="flex flex-wrap gap-3">
       <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>
-      <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review)}>Создать мультфильм</button>
+      <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review + '&aspect=' + encodeURIComponent(aspect))}>Создать мультфильм</button>
     </div>
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
     {error && <p className="text-red-400 break-words">{error}</p>}
