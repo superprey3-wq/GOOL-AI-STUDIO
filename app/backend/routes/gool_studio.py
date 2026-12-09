@@ -52,6 +52,14 @@ def run_episode(episode, ident, review=False, resume=False, aspect="9:16", intro
                 story["aspect_ratio"] = aspect
                 story["output_resolution"] = resolution
                 story["output_fps"] = fps
+                if script_path:
+                    requested = json.loads(Path(script_path).read_text(encoding="utf-8")).get("target_seconds")
+                    durations = json.loads((out / "audio/durations.json").read_text(encoding="utf-8"))
+                    actual = sum(durations) + .35 * len(durations)
+                    with lock:
+                        job["log"].append(f"Target: {requested}s; estimated actual episode: {actual:.1f}s (without intro)")
+                        job["target_seconds"] = requested
+                        job["estimated_video_seconds"] = round(actual, 1)
                 story["gool_intro"] = intro and episode == "archive13"
                 story_path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
             if review and stage == "keyframes":
@@ -82,6 +90,7 @@ def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool 
         if job["status"] in ("running", "review"):
             raise HTTPException(409, "Render already running")
         ident = uuid.uuid4().hex
+        job.pop("repair_source", None)
         job.update(status="running", stage="audio", progress=0, log=[], id=ident, episode=episode, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect, intro, resolution, fps), daemon=True).start()
     return status()
@@ -268,7 +277,7 @@ def repair_project(ident: str, start: float, end: float, data: bytes = Body(medi
         if job["status"] in ("running", "review"):
             raise HTTPException(409, "Another project is active")
         new_id = uuid.uuid4().hex
-        job.update(status="running", stage="edit", progress=0, log=[], id=new_id,
+        job.update(status="running", stage="edit", progress=0, log=[], id=new_id, repair_source=ident,
                    started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
     def worker():
         import tempfile
