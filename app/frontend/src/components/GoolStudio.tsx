@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 const BASE = 'http://localhost:7860/gool'
 const stages: Record<string, string> = { audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
-type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null }
+type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number }
 
 export default function GoolStudio() {
   const [episode, setEpisode] = useState('archive13')
@@ -11,6 +11,15 @@ export default function GoolStudio() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [approved, setApproved] = useState(false)
+  const [review, setReview] = useState(true)
+  const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    if (job?.status !== 'review') return
+    let alive = true
+    fetch(BASE + '/frames').then(async res => { if (!res.ok) throw new Error(await res.text()); return res.json() }).then(data => { if (alive) { setFrames(data); setRevision(v => v + 1) } }).catch(e => { if (alive) setError(String(e)) })
+    return () => { alive = false }
+  }, [job?.status, job?.id])
   useEffect(() => {
     let alive = true
     const poll = async () => {
@@ -36,24 +45,41 @@ export default function GoolStudio() {
     } catch (e) { setError(String(e)) }
     finally { setBusy(false) }
   }
-  const disabled = busy || !job || job.status === 'running'
+  const disabled = busy || !job || (job.status === 'running' || job.status === 'review')
   return <section className="h-full overflow-auto p-6 space-y-4">
     <h1 className="text-xl font-semibold">GOOL AI STUDIO — мультсериалы</h1>
     <p className="text-sm text-text-muted">Локальная генерация эпизода: от озвучки до MP4. Экспериментальный режим.</p>
+    <div className="grid grid-cols-2 gap-3">
+      {[['archive13','Архив 13','Мистический детектив'],['relationships','Зверские отношения','Романтическая комедия']].map(([id,title,desc]) => <button key={id} disabled={disabled} onClick={() => setEpisode(id)} aria-pressed={episode === id} className={'text-left rounded border p-4 ' + (episode === id ? 'border-accent' : 'border-border-subtle')}><strong>{title}</strong><p className="text-sm text-text-muted">{desc}</p></button>)}
+    </div>
+    <label className="flex gap-2 items-center"><input type="checkbox" checked={review} disabled={disabled} onChange={e => setReview(e.target.checked)}/>Режиссёрский режим — проверить кадры перед анимацией</label>
     <select className="bg-bg-surface border border-border-subtle rounded p-2" value={episode} onChange={e => setEpisode(e.target.value)} disabled={disabled}>
       <option value="archive13">Архив 13 — серия 1, часть 1</option>
       <option value="relationships">Зверские отношения — серия 1</option>
     </select>
     <div className="flex flex-wrap gap-3">
       <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>
-      <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode)}>Создать мультфильм</button>
+      <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review)}>Создать мультфильм</button>
     </div>
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
     {error && <p className="text-red-400 break-words">{error}</p>}
     {job && <div className="space-y-2">
-      <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
+      <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Проверка раскадровки',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
+      <p className="text-sm">Прошло: {Math.floor((job.elapsed_seconds ?? 0)/60)} мин {(job.elapsed_seconds ?? 0)%60} сек · этап: {job.stage_seconds ?? 0} сек</p>
       <progress className="w-full" max={100} value={job.progress}/>
       <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto bg-bg-surface p-3 rounded">{job.log.join('\n')}</pre>
+      {job.status === 'review' && <div className="space-y-3">
+        <h2 className="font-semibold">Проверьте раскадровку</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
+            <img className="w-full max-h-80 object-contain" src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
+            <p>Сцена {frame.number}</p>
+            <details className="text-xs"><summary>Описание</summary>{frame.prompt}</details>
+            <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate')}>Перегенерировать кадр</button>
+          </article>)}
+        </div>
+        <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume')}>Утвердить кадры и начать анимацию</button>
+      </div>}
       {job.status === 'done' && <><video key={job.id} controls className="max-h-96 max-w-full" src={BASE + '/video?id=' + job.id}/><a className="underline" href={BASE + '/video?id=' + job.id} download="GOOL.mp4">Сохранить MP4</a></>}
     </div>}
   </section>
