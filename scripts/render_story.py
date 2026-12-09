@@ -108,7 +108,9 @@ def cast_guard(cast, story):
     descriptions = "; ".join(story["characters"][key]["description"] for key in cast)
     return (f". Exactly {len(cast)} distinct anthropomorphic animal character(s): {descriptions}. "
             "One head per character, anatomically coherent animal faces, no human faces, "
-            "no duplicate characters, no floating heads, no foreground face overlays.")
+            "no duplicate characters, no floating heads, no foreground face overlays. "
+            "Fur-covered animal paws or black leather gloves, no exposed human skin, "
+            "no human hands, no extra digits or limbs.")
 
 
 def comfy():
@@ -257,9 +259,7 @@ def stage_clips(story, out: Path, only=None, steps=20, **_):
         dest = out / "clips" / f"{i:02d}.mp4"
         if not wanted(i, dest, only):
             continue
-        prompt = fill(sc["prompt"], story) + ", " + story["style"]
-        if sc.get("keyframe") and sc["keyframe"] != sc["prompt"]:
-            prompt += ". Corrected visual description: " + fill(sc["keyframe"], story)
+        prompt = fill(sc.get("keyframe") or sc["prompt"], story) + ", " + story["style"]
         if story.get("gool_audio"):
             prompt += cast_guard(cast_of(sc, story), story)
             prompt += " Preserve the starting image identities, clothing and character count throughout the shot."
