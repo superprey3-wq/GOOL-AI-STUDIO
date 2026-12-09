@@ -28,10 +28,10 @@ def main():
             node(key,"LoadImage",image=c.upload(ref))
             node(key+"mask","LoadImage",image=c.upload(path))
             node(key+"region","ImageToMask",image=[key+"mask",0],channel="red")
-            node(key+"adapter","IPAdapterAdvanced",model=model,ipadapter=["loader",1],image=[key,0],attn_mask=[key+"region",0],weight=0.85,weight_type="linear",combine_embeds="concat",start_at=0.0,end_at=1.0,embeds_scaling="V only")
+            node(key+"adapter","IPAdapterAdvanced",model=model,ipadapter=["loader",1],image=[key,0],attn_mask=[key+"region",0],weight=0.65,weight_type="linear",combine_embeds="concat",start_at=0.0,end_at=0.8,embeds_scaling="V only")
             model=[key+"adapter",0]
-        node("pos","CLIPTextEncode",clip=["ckpt",1],text="Cinematic stylized 3D animated detective film, exactly two anthropomorphic animals standing side by side outside an abandoned radio station, left black panther detective in dark trench coat and black gloves, right red panda detective in black beanie burgundy scarf olive jacket and black gloves, full body, separate silhouettes, fog, moody lighting, coherent animal anatomy")
-        node("neg","CLIPTextEncode",clip=["ckpt",1],text="human face, human hands, bare skin, extra heads, extra limbs, duplicate characters, collage, text, watermark")
+        node("pos","CLIPTextEncode",clip=["ckpt",1],text="Wide cinematic environmental shot of an abandoned radio station at night, rusty steel entrance door, cracked concrete walls, forest fog, flashlight illumination, two anthropomorphic animal detectives investigating the entrance, left black panther in dark trench coat and black gloves reaching toward the rusty door, right shorter red panda wearing a black knitted beanie, burgundy scarf, olive jacket and black gloves watching the forest, natural compact proportions, separate silhouettes, stylized 3D animated mystery film")
+        node("neg","CLIPTextEncode",clip=["ckpt",1],text="human face, human hands, bare skin, extra heads, extra limbs, duplicate characters, collage, text, watermark, plain studio background, character reference sheet, elongated legs")
         node("latent","EmptyLatentImage",width=w,height=h,batch_size=1)
         node("sample","KSampler",model=model,positive=["pos",0],negative=["neg",0],latent_image=["latent",0],seed=601,steps=25,cfg=6.0,sampler_name="euler",scheduler="normal",denoise=1.0)
         node("decode","VAEDecode",samples=["sample",0],vae=["ckpt",2])
