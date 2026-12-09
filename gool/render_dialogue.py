@@ -167,6 +167,7 @@ def render_audio(canon, episode, synth, out, root=ROOT):
     story["title"] = episode["title"]
     story["voice"] = "external_ru"
     story["gool_audio"] = True
+    story["gool_end_black"] = manifest["scenes"][-1].get("end") == "cut_to_black_before_recording"
     path = out / "story.json"
     path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
