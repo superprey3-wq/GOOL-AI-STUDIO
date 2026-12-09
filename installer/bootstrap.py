@@ -94,18 +94,13 @@ def create_venv() -> bool:
 
 # ── Step 3: Detect GPU and install PyTorch ────────────────────────────────────
 def detect_gpu() -> dict:
-    try:
-        result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5,
-        )
-        if result.returncode == 0:
-            parts = [p.strip() for p in result.stdout.strip().split(",")]
-            vram_mb = int(parts[1]) if len(parts) > 1 else 0
-            return {"has_gpu": True, "name": parts[0], "vram_mb": vram_mb}
-    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError):
-        pass
-    return {"has_gpu": False, "name": "CPU", "vram_mb": 0}
+    if __package__:
+        from .system_check import check_nvidia
+    else:
+        from system_check import check_nvidia
+    gpu = check_nvidia()
+    return {"has_gpu": gpu["ok"], "name": gpu["gpu"] or "CPU",
+            "vram_mb": gpu["vram_mb"]}
 
 
 def install_pytorch(gpu_info: dict) -> bool:
@@ -113,7 +108,7 @@ def install_pytorch(gpu_info: dict) -> bool:
 
     # Check if torch already installed
     result = subprocess.run(
-        [str(python), "-c", "import torch; print(torch.__version__)"],
+        [str(python), "-c", "import torch; print(torch.__version__); assert torch.cuda.is_available()" if gpu_info["has_gpu"] else "import torch; print(torch.__version__)"],
         capture_output=True, text=True,
     )
     if result.returncode == 0:
@@ -371,6 +366,9 @@ def ensure_comfyui() -> bool:
             "comfyui",
         )
 
+        if not ok:
+            emit("comfyui", "error", "ComfyUI requirements installation failed")
+            return False
     emit("comfyui", "done", "ComfyUI installed ✓")
     return True
 
