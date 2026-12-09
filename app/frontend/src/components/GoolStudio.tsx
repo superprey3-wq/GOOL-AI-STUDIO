@@ -177,8 +177,8 @@ export default function GoolStudio() {
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
     {error && <p className="text-red-400 break-words">{error}</p>}
     {job && <div className="space-y-2">
-      <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Проверка раскадровки',script_ready:'Сценарий готов',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
-      <p className="text-sm">Прошло: {Math.floor((job.elapsed_seconds ?? 0)/60)} мин {(job.elapsed_seconds ?? 0)%60} сек · этап: {job.stage_seconds ?? 0} сек</p>
+      <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',review:'Ожидает утверждения кадров',script_ready:'Сценарий готов',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
+      {job.status === "running" ? <p className="text-sm">С начала задания: {Math.floor((job.elapsed_seconds ?? 0)/60)} мин {(job.elapsed_seconds ?? 0)%60} сек · текущий этап: {job.stage_seconds ?? 0} сек</p> : job.status === "review" ? <p className="text-sm">Генерация приостановлена. Ожидается проверка кадров пользователем.</p> : null}
       {job.status === 'running' && job.progress > 0 && <p className="text-xs">Грубая оценка остатка по завершённым этапам: {Math.ceil((job.elapsed_seconds ?? 0)*(100-job.progress)/job.progress/60)} мин (этапы имеют разную длительность)</p>}
       {job.target_seconds != null && job.estimated_video_seconds != null && <p>Цель: {job.target_seconds} сек. · по озвучке: {job.estimated_video_seconds} сек. (без заставки)</p>}
       <progress className="w-full" max={100} value={job.progress}/>
