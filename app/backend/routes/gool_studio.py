@@ -221,3 +221,34 @@ def discard_review():
             raise HTTPException(409, "No review active")
         job.update(status="idle", stage="", progress=0, id=None, finished_at=time.monotonic())
     return status()
+
+@router.put("/frames/{number}/image")
+async def replace_frame_image(number: int, data: bytes = Body(media_type="application/octet-stream")):
+    import io
+    from PIL import Image
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(413, "Image too large")
+    with lock:
+        if job["status"] != "review":
+            raise HTTPException(409, "Storyboard not ready")
+        out = ROOT / "outputs" / ("gool_" + job["id"])
+        story = json.loads((out / "story.json").read_text(encoding="utf-8"))
+        if not 1 <= number <= len(story["scenes"]):
+            raise HTTPException(404, "Unknown scene")
+        dest = out / "keyframes" / f"{number:02d}.png"
+        tmp = dest.with_suffix(".replacement.png")
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                if img.width * img.height > 24000000:
+                    raise ValueError("Image dimensions too large")
+                img.convert("RGB").save(tmp, format="PNG")
+            tmp.replace(dest)
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            tmp.unlink(missing_ok=True)
+            raise HTTPException(400, str(exc))
+        for j in range(number, len(story["scenes"]) + 1):
+            if j != number and not story["scenes"][j-1].get("continue", story.get("continue_from_previous", False)):
+                break
+            for folder in ("clips", "smooth"):
+                (out / folder / f"{j:02d}.mp4").unlink(missing_ok=True)
+    return {"ok": True}
