@@ -77,6 +77,20 @@ class DialogueTest(unittest.TestCase):
         self.assertAlmostEqual(words[-1]["end"], 3.2)
         self.assertIn("КЕЙН", E.build_ass([words], 1080, 1920))
 
+    def test_srt_format(self):
+        self.assertEqual(D.srt_timestamp(3661002), "01:01:01,002")
+        self.assertEqual(D.build_srt([(0.2, 1.2, "Кейн, послушай.")]),
+                         "1\n00:00:00,200 --> 00:00:01,200\nКейн, послушай.\n")
+
+    def test_srt_hides_radio(self):
+        signal = self.root / self.canon["shared_assets"]["signal_001"]["file"]
+        D.write_wav(signal, D.silence(1.3))
+        out = self.root / "subtitles"
+        D.render_audio(self.canon, self.comedy, FakeTTS(), out, self.root)
+        srt = (out / "audio/dialogue.srt").read_text(encoding="utf-8")
+        self.assertIn(" --> ", srt)
+        self.assertNotIn(self.canon["shared_assets"]["signal_001"]["text"], srt)
+
     def test_reject_wrong_wav_format(self):
         import wave
         path = self.root / "wrong.wav"
