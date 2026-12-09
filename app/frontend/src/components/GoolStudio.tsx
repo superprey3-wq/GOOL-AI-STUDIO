@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const BASE = 'http://127.0.0.1:7860/gool'
+const BASE = 'http://localhost:7860/gool'
 const stages: Record<string, string> = { audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
 type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null }
 
