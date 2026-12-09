@@ -16,10 +16,16 @@ export default function GoolStudio() {
   const [intro, setIntro] = useState(true)
   const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
   const [revision, setRevision] = useState(0)
+  const [descriptions, setDescriptions] = useState<Record<number,string>>({})
+  const [projects, setProjects] = useState<{id:string;modified:number}[]>([])
+  const [selectedProject, setSelectedProject] = useState("")
+  useEffect(() => {
+    fetch(BASE + "/projects").then(r => { if (!r.ok) throw new Error("Не удалось открыть библиотеку"); return r.json() }).then(setProjects).catch(e => setError(String(e)))
+  }, [job?.status])
   useEffect(() => {
     if (job?.status !== 'review') return
     let alive = true
-    fetch(BASE + '/frames').then(async res => { if (!res.ok) throw new Error(await res.text()); return res.json() }).then(data => { if (alive) { setFrames(data); setRevision(v => v + 1) } }).catch(e => { if (alive) setError(String(e)) })
+    fetch(BASE + '/frames').then(async res => { if (!res.ok) throw new Error(await res.text()); return res.json() }).then(data => { if (alive) { setFrames(data); setDescriptions({}); setRevision(v => v + 1) } }).catch(e => { if (alive) setError(String(e)) })
     return () => { alive = false }
   }, [job?.status, job?.id])
   useEffect(() => {
@@ -36,10 +42,10 @@ export default function GoolStudio() {
     const timer = setInterval(poll, 2000)
     return () => { alive = false; clearInterval(timer) }
   }, [])
-  async function action(path: string) {
+  async function action(path: string, body?: object) {
     setBusy(true); setError('')
     try {
-      const res = await fetch(BASE + path, { method: 'POST' })
+      const res = await fetch(BASE + path, { method: 'POST', ...(body ? {headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)} : {}) })
       if (!res.ok) throw new Error(await res.text())
       const data = await res.json()
       if (path === '/approve-test-refs') setApproved(true)
@@ -84,13 +90,21 @@ export default function GoolStudio() {
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
             <img className="w-full max-h-80 object-contain" src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
             <p>Сцена {frame.number}</p>
-            <details className="text-xs"><summary>Описание</summary>{frame.prompt}</details>
-            <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate')}>Перегенерировать кадр</button>
+            <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={4} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
+            <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
           </article>)}
         </div>
         <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume')}>Утвердить кадры и начать анимацию</button>
       </div>}
       {job.status === 'done' && <><video key={job.id} controls className="max-h-96 max-w-full" src={BASE + '/video?id=' + job.id}/><a className="underline" href={BASE + '/video?id=' + job.id} download="GOOL.mp4">Сохранить MP4</a></>}
     </div>}
+    <div className="space-y-2 border-t border-border-subtle pt-4">
+      <h2 className="font-semibold">Библиотека мультфильмов</h2>
+      <select className="bg-bg-surface border rounded p-2 max-w-full" value={selectedProject} onChange={e => setSelectedProject(e.target.value)}>
+        <option value="">Выберите сохранённый проект</option>
+        {projects.map(p => <option key={p.id} value={p.id}>{new Date(p.modified*1000).toLocaleString('ru-RU')} — {p.id.slice(0,8)}</option>)}
+      </select>
+      {selectedProject && <video key={selectedProject} controls className="max-h-96 max-w-full" src={BASE + '/projects/' + selectedProject + '/video'}/>}
+    </div>
   </section>
 }
