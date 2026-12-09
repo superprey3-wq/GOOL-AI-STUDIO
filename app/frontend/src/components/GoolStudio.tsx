@@ -4,6 +4,8 @@ const BASE = 'http://localhost:7860/gool'
 const stages: Record<string, string> = { script: 'Сценарий', audio: 'Озвучка', refs: 'Персонажи', keyframes: 'Раскадровка', clips: 'Анимация', smooth: 'Улучшение видео', music: 'Музыка', edit: 'Монтаж' }
 type Job = { status: string; stage: string; progress: number; log: string[]; id: string | null; elapsed_seconds?: number; stage_seconds?: number; repair_source?: string; target_seconds?: number; estimated_video_seconds?: number; script?: {id:string;title:string;target_seconds:number;continuity_summary?:string;scenes:{prompt:string;lines:{speaker?:string;text?:string}[]}[]} }
 
+function editingDraft(raw: string): NonNullable<Job["script"]> | null { try { return JSON.parse(raw) } catch { return null } }
+
 export default function GoolStudio() {
   const [episode, setEpisode] = useState('archive13')
   const [job, setJob] = useState<Job | null>(null)
@@ -19,6 +21,10 @@ export default function GoolStudio() {
   const [duration,setDuration] = useState('30')
   const [idea,setIdea] = useState('')
   const [scriptText,setScriptText] = useState('')
+  const draft = editingDraft(scriptText)
+  function patchDraft(change: (d: NonNullable<Job["script"]>) => void) {
+    const d = editingDraft(scriptText); if (!d) return; change(d); setScriptText(JSON.stringify(d))
+  }
   const [editingScript,setEditingScript] = useState(false)
   async function saveScript() {
     if (!job?.script) return
@@ -140,8 +146,8 @@ export default function GoolStudio() {
         {job.script.scenes.map((sc,i)=><div key={i} className="border rounded p-2"><p>Сцена {i+1}: {sc.prompt}</p>{sc.lines.map((line,j)=><p key={j}>{line.speaker}: {line.text}</p>)}</div>)}
         <p>{job.script.continuity_summary}</p>
         <button disabled={busy} onClick={()=>{setScriptText(JSON.stringify(job.script,null,2));setEditingScript(true)}} className="border rounded px-3 py-2">Редактировать сценарий</button>
-        {editingScript && <div><textarea className="block w-full bg-bg-surface border rounded p-2" rows={18} value={scriptText} onChange={e=>setScriptText(e.target.value)}/><button disabled={busy} onClick={()=>void saveScript()}>Проверить и сохранить</button><button disabled={busy} onClick={()=>setEditingScript(false)}>Отмена</button></div>}
-        <button disabled={busy || editingScript} className="bg-accent text-white rounded px-4 py-2" onClick={()=>void action("/scripts/"+job.script!.id+"/render"+quality)}>Утвердить сценарий, запомнить сюжет и создать мультфильм</button>
+        {editingScript && <div>{draft && <div className="space-y-3"><label>Название<input className="block w-full border rounded p-2 bg-bg-surface" value={draft.title} onChange={e=>patchDraft(d=>{d.title=e.target.value})}/></label>{draft.scenes.map((sc,i)=><div key={i} className="border rounded p-3"><strong>Сцена {i+1}</strong><textarea className="block w-full border rounded p-2 bg-bg-surface" value={sc.prompt} onChange={e=>patchDraft(d=>{d.scenes[i].prompt=e.target.value})}/>{sc.lines.map((line,j)=><label key={j} className="block">{line.speaker || "Звуковой эффект"}{line.text !== undefined && <textarea className="block w-full border rounded p-2 bg-bg-surface" value={line.text} onChange={e=>patchDraft(d=>{d.scenes[i].lines[j].text=e.target.value})}/>}</label>)}</div>)}<label>Память сюжета<textarea className="block w-full border rounded p-2 bg-bg-surface" value={draft.continuity_summary || ""} onChange={e=>patchDraft(d=>{d.continuity_summary=e.target.value})}/></label></div>}<button disabled={busy} onClick={()=>void saveScript()}>Проверить и сохранить</button><button disabled={busy} onClick={()=>setEditingScript(false)}>Отмена</button></div>}
+        <button disabled={busy || editingScript} className="bg-accent text-white rounded px-4 py-2" onClick={()=>void action("/scripts/"+job.script!.id+"/render"+quality)}>Утвердить сценарий и создать мультфильм</button>
       </div>}
     </div>
     {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
