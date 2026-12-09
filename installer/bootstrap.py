@@ -103,39 +103,41 @@ def detect_gpu() -> dict:
             "vram_mb": gpu["vram_mb"]}
 
 
+def probe_pytorch(python: Path, require_cuda: bool) -> tuple[bool, str]:
+    script = "import torch, torchvision, torchaudio; print(torch.__version__)"
+    if require_cuda:
+        script += "; assert torch.cuda.is_available(), 'CUDA unavailable'; print(torch.ones(1, device='cuda').item())"
+    try:
+        result = subprocess.run([str(python), "-c", script],
+                                capture_output=True, text=True, timeout=90)
+        return result.returncode == 0, (result.stderr or result.stdout).strip()[-1000:]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+
+
 def install_pytorch(gpu_info: dict) -> bool:
     python = get_venv_python()
-
-    # Check if torch already installed
-    result = subprocess.run(
-        [str(python), "-c", "import torch; print(torch.__version__); assert torch.cuda.is_available()" if gpu_info["has_gpu"] else "import torch; print(torch.__version__)"],
-        capture_output=True, text=True,
-    )
-    if result.returncode == 0:
-        emit("pytorch", "skip", f"PyTorch {result.stdout.strip()} already installed")
+    require_cuda = gpu_info["has_gpu"]
+    ready, detail = probe_pytorch(python, require_cuda)
+    if ready:
+        emit("pytorch", "skip", "PyTorch verified", detail)
         return True
 
-    if gpu_info["has_gpu"]:
-        emit("pytorch", "running",
-             f"Installing PyTorch with CUDA 12.1 for {gpu_info['name']}...",
-             "This may take 5-10 minutes on first run")
-        cmd = [
-            str(python), "-m", "pip", "install", "--quiet",
-            "torch", "torchvision", "torchaudio",
-            "--index-url", "https://download.pytorch.org/whl/cu121",
-        ]
+    emit("pytorch", "running", "Installing PyTorch...", detail)
+    cmd = [str(python), "-m", "pip", "install", "--quiet",
+           "--upgrade", "torch", "torchvision", "torchaudio"]
+    if require_cuda:
+        cmd += ["--index-url", "https://download.pytorch.org/whl/cu121"]
     else:
-        emit("pytorch", "running", "No NVIDIA GPU detected — installing CPU PyTorch...",
-             "Video generation will be slow without a GPU")
-        cmd = [str(python), "-m", "pip", "install", "--quiet",
-               "torch", "torchvision", "torchaudio"]
-
-    ok = run_cmd(cmd, "pytorch")
-    if not ok:
-        emit("pytorch", "error", "PyTorch installation failed",
-             "Check your internet connection and try again")
+        cmd += ["--index-url", "https://download.pytorch.org/whl/cpu"]
+    if not run_cmd(cmd, "pytorch"):
+        emit("pytorch", "error", "PyTorch installation failed")
         return False
-    emit("pytorch", "done", "PyTorch installed ✓")
+    ready, detail = probe_pytorch(python, require_cuda)
+    if not ready:
+        emit("pytorch", "error", "PyTorch verification failed", detail)
+        return False
+    emit("pytorch", "done", "PyTorch verified", detail)
     return True
 
 
