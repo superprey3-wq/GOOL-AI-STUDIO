@@ -184,6 +184,28 @@ def render_audio(canon, episode, synth, out, root=ROOT):
         all_words.append(words)
         elapsed_bytes += len(data)
         write_wav(audio / f"{record['scene']:02d}.wav", data)
+    # Allocate short visual pauses to reach the requested duration without cutting speech.
+    target = episode.get("target_seconds")
+    if target:
+        missing = target - sum(durs) - .35 * len(durs)
+        if missing > 0:
+            for i in range(len(durs)):
+                remaining = len(durs) - i
+                extra = min(missing / remaining, max(0., 4.25 - durs[i]))
+                if extra <= 0:
+                    continue
+                path = audio / f"{i+1:02d}.wav"
+                write_wav(path, wav_bytes(path) + silence(extra))
+                durs[i] = round(durs[i] + extra, 3)
+                missing -= extra
+            # Rebuild subtitle offsets after inserting pauses.
+            cues = []
+            offset = 0.
+            for duration, words in zip(durs, all_words):
+                if words:
+                    cues.append((offset + words[0]["start"], offset + words[-1]["end"],
+                                 " ".join(w["word"] for w in words)))
+                offset += duration + .35
     (audio / "durations.json").write_text(json.dumps(durs), encoding="utf-8")
     (audio / "words.json").write_text(json.dumps(all_words, ensure_ascii=False), encoding="utf-8")
     (audio / "dialogue.srt").write_text(build_srt(cues), encoding="utf-8")
