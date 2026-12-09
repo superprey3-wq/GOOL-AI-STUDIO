@@ -182,3 +182,38 @@ def project_video(ident: str):
     if not path.is_file():
         raise HTTPException(404, "Video unavailable")
     return FileResponse(path, media_type="video/mp4")
+
+@router.post("/projects/{ident}/edit")
+def edit_project(ident: str):
+    import shutil
+    if len(ident) != 32 or any(c not in "0123456789abcdef" for c in ident):
+        raise HTTPException(404, "Unknown project")
+    source = ROOT / "outputs" / ("gool_" + ident)
+    if not (source / "story.json").is_file() or not (source / "final.mp4").is_file():
+        raise HTTPException(404, "Project unavailable")
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Another project is active")
+        new_id = uuid.uuid4().hex
+        job.update(status="running", stage="keyframes", progress=0, log=[], id=new_id,
+                   episode=None, started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+    def worker():
+        try:
+            target = ROOT / "outputs" / ("gool_" + new_id)
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns("final.mp4", "segments", "picture.mp4"))
+            with lock:
+                job.update(status="review", progress=round(300 / len(STAGES)))
+        except Exception as exc:
+            with lock:
+                job.update(status="error", finished_at=time.monotonic())
+                job["log"].append(str(exc))
+    threading.Thread(target=worker, daemon=True).start()
+    return status()
+
+@router.post("/discard-review")
+def discard_review():
+    with lock:
+        if job["status"] != "review":
+            raise HTTPException(409, "No review active")
+        job.update(status="idle", stage="", progress=0, id=None, finished_at=time.monotonic())
+    return status()
