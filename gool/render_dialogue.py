@@ -131,12 +131,31 @@ def shared_signal(canon, synth, root=ROOT):
     return wav_bytes(path)
 
 
+def srt_timestamp(ms):
+    hours, remainder = divmod(ms, 3600000)
+    minutes, remainder = divmod(remainder, 60000)
+    seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+
+def build_srt(cues):
+    blocks = []
+    for index, (start, end, text) in enumerate(cues, 1):
+        a, b = round(start * 1000), round(end * 1000)
+        if b <= a:
+            raise ValueError("Invalid subtitle duration")
+        clean = " ".join(text.split())
+        blocks.append(f"{index}\n{srt_timestamp(a)} --> {srt_timestamp(b)}\n{clean}\n")
+    return "\n".join(blocks)
+
+
 def render_audio(canon, episode, synth, out, root=ROOT):
     story, manifest = compile_episode(canon, episode)
     out = Path(out)
     audio = out / "audio"
     audio.mkdir(parents=True, exist_ok=True)
-    durs, all_words = [], []
+    durs, all_words, cues = [], [], []
+    elapsed_bytes = 0
     for scene, record in zip(story["scenes"], manifest["scenes"]):
         data, words, captions = bytearray(), [], []
         for line in record["lines"]:
@@ -151,6 +170,8 @@ def render_audio(canon, episode, synth, out, root=ROOT):
                 utterance = synth.speak(line["voice"], line["text"])
                 words.extend(word_times(line["text"], seconds(data), seconds(utterance)))
                 captions.append(line["text"])
+                start = (elapsed_bytes + len(data)) / (RATE * 2)
+                cues.append((start, start + seconds(utterance), line["text"]))
                 data.extend(utterance)
             else:
                 data.extend(silence(1.0))
@@ -161,9 +182,11 @@ def render_audio(canon, episode, synth, out, root=ROOT):
         scene["narration"] = " ".join(captions)
         durs.append(round(seconds(data), 3))
         all_words.append(words)
+        elapsed_bytes += len(data)
         write_wav(audio / f"{record['scene']:02d}.wav", data)
     (audio / "durations.json").write_text(json.dumps(durs), encoding="utf-8")
     (audio / "words.json").write_text(json.dumps(all_words, ensure_ascii=False), encoding="utf-8")
+    (audio / "dialogue.srt").write_text(build_srt(cues), encoding="utf-8")
     story["title"] = episode["title"]
     story["voice"] = "external_ru"
     story["gool_audio"] = True
