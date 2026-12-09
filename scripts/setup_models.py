@@ -12,6 +12,8 @@ Interrupted downloads resume from where they stopped.
 import argparse
 import hashlib
 import json
+import re
+import http.client
 import sys
 import time
 import urllib.request
@@ -51,30 +53,63 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: Path, want: int | None, attempts: int = 60) -> None:
+def valid_file(path, want, digest=None):
+    return (path.is_file() and want is not None and want > 0
+            and path.stat().st_size == want
+            and (not digest or sha256(path) == digest))
+
+
+def download(url: str, dest: Path, want: int, attempts: int = 60, digest=None) -> None:
+    check_url(url)
+    if not want or want <= 0:
+        raise ValueError("Expected positive catalog size")
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
-    if dest.exists() and not part.exists():
-        dest.replace(part)  # resume an earlier partial file left under the final name
+    if valid_file(dest, want, digest):
+        return
+    if dest.exists():
+        if not part.exists() and dest.stat().st_size < want:
+            dest.replace(part)
+        else:
+            dest.unlink()
     for attempt in range(attempts):
+        if valid_file(part, want, digest):
+            part.replace(dest)
+            return
         have = part.stat().st_size if part.exists() else 0
-        if want and have == want:
-            break
-        req = urllib.request.Request(url, headers={"User-Agent": "ai-video-studio-setup"})
+        if have >= want:
+            part.unlink()
+            have = 0
+        req = urllib.request.Request(url, headers={"User-Agent": "ai-video-studio-setup",
+                                                   "Accept-Encoding": "identity"})
         if have:
             req.add_header("Range", f"bytes={have}-")
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
-                mode = "ab" if have and r.status == 206 else "wb"
+                if r.status == 206:
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", r.headers.get("Content-Range", ""))
+                    if not match or tuple(map(int, match.groups())) != (have, want-1, want):
+                        raise OSError("Unexpected Content-Range")
+                    mode = "ab"
+                elif r.status == 200:
+                    mode = "wb"
+                    have = 0
+                else:
+                    raise OSError(f"Unexpected HTTP status {r.status}")
                 with open(part, mode) as out:
                     while chunk := r.read(1 << 20):
+                        have += len(chunk)
+                        if have > want:
+                            raise OSError("Response exceeds catalog size")
                         out.write(chunk)
-            if not want:
-                break
-        except OSError as e:
+            if valid_file(part, want, digest):
+                part.replace(dest)
+                return
+        except (OSError, http.client.HTTPException) as e:
             print(f"    retry {attempt + 1}: {e}", flush=True)
+        if attempt + 1 < attempts:
             time.sleep(min(30, 2 + attempt))
-    part.replace(dest)
+    raise OSError(f"Download incomplete or invalid: {dest.name}; partial retained")
 
 
 def main() -> int:
@@ -101,11 +136,15 @@ def main() -> int:
         for f in m["files"]:
             url, dest, want = file_url(f), safe_dest(f), f.get("bytes")
             check_url(url)
-            if dest.exists() and want and dest.stat().st_size == want:
+            if valid_file(dest, want, f.get("sha256")):
                 print(f"  ok   {dest.name}")
                 continue
             print(f"  get  {dest.name} ({(want or 0) / 1e9:.2f} GB)", flush=True)
-            download(url, dest, want)
+            try:
+                download(url, dest, want, digest=f.get("sha256"))
+            except (OSError, ValueError) as exc:
+                print(f"  BAD {dest.name}: {exc}")
+                return 1
             size = dest.stat().st_size
             ok = (not want or size == want) and (not f.get("sha256") or sha256(dest) == f["sha256"])
             print(f"  {'ok' if ok else 'BAD'}  {dest.name} {size} bytes")
