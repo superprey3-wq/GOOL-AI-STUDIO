@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import GoolStudio from './components/GoolStudio'
 import SetupScreen    from './components/SetupScreen'
 import BootScreen     from './components/BootScreen'
 import OnboardingCard from './components/OnboardingCard'
@@ -19,7 +20,7 @@ import { useModelStore }   from './stores/modelStore'
 import { SystemStatus, VramStatus, api } from './api/backend'
 
 type AppState = 'setup' | 'booting' | 'onboarding' | 'main'
-type Tab = 'script' | 'scenes' | 'render'
+type Tab = 'gool' | 'script' | 'scenes' | 'render'
 
 const ONBOARDING_KEY = 'avs_skip_onboarding'
 
@@ -45,7 +46,7 @@ export default function App() {
     const api = getElectronAPI()
     return api ? 'setup' : 'booting'
   })
-  const [tab,             setTab]             = useState<Tab>('script')
+  const [tab,             setTab]             = useState<Tab>('gool')
   const [showNewModal,    setShowNewModal]    = useState(false)
   const [showModelBrowser, setShowModelBrowser]       = useState(false)
   const [showTemplateBrowser, setShowTemplateBrowser] = useState(false)
@@ -112,12 +113,13 @@ export default function App() {
 
         <main className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-1 px-4 pt-3 pb-0 border-b border-border-subtle shrink-0">
-            {(['script', 'scenes', 'render'] as Tab[]).map((t) => (
-              <TabButton key={t} label={t} active={tab === t} onClick={() => setTab(t)} />
+            {(['gool', 'script', 'scenes', 'render'] as Tab[]).map((t) => (
+              <TabButton key={t} label={({gool:'Мультсериалы',script:'Сценарий',scenes:'Сцены',render:'Рендер'})[t]} active={tab === t} onClick={() => setTab(t)} />
             ))}
           </div>
 
           <div className="flex-1 min-h-0">
+            {tab === 'gool' && <GoolStudio />}
             {tab === 'script' && <ScriptEditor />}
             {tab === 'scenes' && <ScenesGrid />}
             {tab === 'render' && (
@@ -147,7 +149,7 @@ function TitleBar({ systemStatus, vram }: { systemStatus: SystemStatus | null; v
 
   return (
     <div className="drag-region h-10 flex items-center justify-between px-4 border-b border-border-subtle bg-bg-surface shrink-0">
-      <span className="text-sm font-semibold text-text-primary no-drag">AI Video Studio</span>
+      <span className="text-sm font-semibold text-text-primary no-drag">GOOL AI STUDIO</span>
       <div className="no-drag flex items-center gap-3 text-xs text-text-muted">
         {vram && vram.total_mb > 0 && (
           <div className="flex items-center gap-1.5">
