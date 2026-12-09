@@ -7,6 +7,7 @@ type Job = { status: string; stage: string; progress: number; log: string[]; id:
 export default function GoolStudio() {
   const [episode, setEpisode] = useState('archive13')
   const [job, setJob] = useState<Job | null>(null)
+  const [connectionError, setConnectionError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [approved, setApproved] = useState(false)
@@ -15,10 +16,10 @@ export default function GoolStudio() {
     const poll = async () => {
       try {
         const res = await fetch(BASE + '/status')
-        if (!res.ok) throw new Error('Backend недоступен')
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`)
         const data = await res.json()
-        if (alive) setJob(data)
-      } catch { if (alive) setJob(null) }
+        if (alive) { setJob(data); setConnectionError('') }
+      } catch (e) { if (alive) { setJob(null); setConnectionError(String(e)) } }
     }
     void poll()
     const timer = setInterval(poll, 2000)
@@ -47,7 +48,7 @@ export default function GoolStudio() {
       <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>
       <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode)}>Создать мультфильм</button>
     </div>
-    {!job && <p>Нет связи с модулем GOOL. Перезапустите backend после обновления.</p>}
+    {!job && <p>Нет связи с модулем GOOL: {connectionError}</p>}
     {error && <p className="text-red-400 break-words">{error}</p>}
     {job && <div className="space-y-2">
       <p>{({idle:'Готов к запуску',running:'Генерация',done:'Готово',error:'Ошибка'} as Record<string,string>)[job.status]} · {stages[job.stage] || ''} · {job.progress}%</p>
