@@ -1,0 +1,131 @@
+{
+  "id": "relationships_s01e01",
+  "series": "relationships",
+  "title": "Незнакомка",
+  "scenes": [
+    {
+      "cast": [],
+      "prompt": "bright colorful urban animal city at dusk, inviting pub exterior, warm neon lights",
+      "lines": [
+        {
+          "speaker": "narrator",
+          "text": "Иногда обычный вечер меняет всю твою жизнь."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "max",
+        "leon",
+        "oliver",
+        "nika"
+      ],
+      "prompt": "exactly four friends, {max}, {leon}, {oliver}, {nika}, at their usual burgundy pub booth, cheerful atmosphere, no fox",
+      "lines": [
+        {
+          "speaker": "max",
+          "text": "Кажется, я устал от одиночества."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "leon"
+      ],
+      "prompt": "{leon} confidently adjusts his navy suit in the bar booth, playful smirk",
+      "lines": [
+        {
+          "speaker": "leon",
+          "text": "Это лечится. Начнём прямо сегодня."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "oliver"
+      ],
+      "prompt": "{oliver} turns the dial of an old radio by the booth, close-up of clock reading 23:47, puzzled expression",
+      "lines": [
+        {
+          "asset": "signal_001"
+        }
+      ]
+    },
+    {
+      "cast": [
+        "oliver"
+      ],
+      "prompt": "{oliver} shrugs and turns radio dial again, cheerful bar lights",
+      "lines": [
+        {
+          "speaker": "oliver",
+          "text": "Странная станция. О, вот моя песня!"
+        }
+      ]
+    },
+    {
+      "cast": [
+        "alisa"
+      ],
+      "prompt": "{alisa} enters the colorful warm pub, elegant confident walk, golden light",
+      "lines": [
+        {
+          "speaker": "narrator",
+          "text": "И тут открылась дверь."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "max",
+        "leon"
+      ],
+      "prompt": "{max} stares toward entrance while {leon} notices and grins, medium two-shot",
+      "lines": [
+        {
+          "speaker": "leon",
+          "text": "Ты уже выбираешь имена вашим детям?"
+        },
+        {
+          "speaker": "max",
+          "text": "Я просто посмотрел на неё."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "leon",
+        "alisa",
+        "max"
+      ],
+      "prompt": "{leon} introduces shy {max} to {alisa} by the bar, playful warm sitcom atmosphere",
+      "lines": [
+        {
+          "speaker": "leon",
+          "text": "Поможешь разрешить спор? Мой друг якобы умеет знакомиться сам."
+        },
+        {
+          "speaker": "alisa",
+          "text": "И как зовут этого самостоятельного друга?"
+        },
+        {
+          "speaker": "max",
+          "text": "Макс."
+        }
+      ]
+    },
+    {
+      "cast": [
+        "max",
+        "alisa"
+      ],
+      "prompt": "{max} and {alisa} exchange smiles in warm colorful pub, gentle camera pull back",
+      "lines": [
+        {
+          "speaker": "narrator",
+          "text": "Так я познакомился с Алисой."
+        }
+      ]
+    }
+  ]
+}
