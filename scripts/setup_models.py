@@ -15,6 +15,7 @@ import json
 import re
 import http.client
 import sys
+import os
 import time
 import urllib.request
 from pathlib import Path
@@ -112,6 +113,19 @@ def download(url: str, dest: Path, want: int, attempts: int = 60, digest=None) -
     raise OSError(f"Download incomplete or invalid: {dest.name}; partial retained")
 
 
+def download_hf(f, dest, want, digest=None):
+    """Use the official Hub transport; publish only verified files."""
+    from huggingface_hub import hf_hub_download
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staging = dest.parent / ".gool-hf"
+    staging.mkdir(exist_ok=True)
+    source = Path(hf_hub_download(repo_id=f["hf_repo"], filename=f["file"],
+                                  local_dir=staging))
+    if not valid_file(source, want, digest):
+        raise OSError(f"Hub file does not match catalog: {dest.name}")
+    os.replace(source, dest)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("models", nargs="*", help="catalog ids (default: the v2 stack)")
@@ -141,8 +155,11 @@ def main() -> int:
                 continue
             print(f"  get  {dest.name} ({(want or 0) / 1e9:.2f} GB)", flush=True)
             try:
-                download(url, dest, want, digest=f.get("sha256"))
-            except (OSError, ValueError) as exc:
+                if "hf_repo" in f and "url" not in f:
+                    download_hf(f, dest, want, f.get("sha256"))
+                else:
+                    download(url, dest, want, digest=f.get("sha256"))
+            except (OSError, ValueError, ImportError) as exc:
                 print(f"  BAD {dest.name}: {exc}")
                 return 1
             size = dest.stat().st_size
