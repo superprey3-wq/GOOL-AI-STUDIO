@@ -174,6 +174,22 @@ def generate_character(key: str, payload: dict = Body(default={})):
     threading.Thread(target=worker, daemon=True).start()
     return status()
 
+@router.post("/characters/{key}/unapprove")
+def unapprove_character(key: str):
+    _, _, folder = character_info(key)
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Render already running")
+        source = folder / "approved.png"
+        if not source.is_file():
+            raise HTTPException(404, "Approved image unavailable")
+        history = folder / "history"
+        history.mkdir(exist_ok=True)
+        import shutil
+        shutil.copyfile(source, folder / "candidate.png")
+        source.replace(history / (uuid.uuid4().hex + ".png"))
+    return status()
+
 @router.post("/characters/{key}/approve")
 def approve_character(key: str):
     _, _, folder = character_info(key)
