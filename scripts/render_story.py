@@ -102,6 +102,21 @@ def cast_of(scene: dict, story: dict) -> list[str]:
     return [k for k in story["characters"] if "{" + k + "}" in scene["prompt"]]
 
 
+def continuity_notes(scene, story):
+    notes = []
+    location = scene.get("location_id")
+    locations = story.get("locations", {})
+    if isinstance(location, str) and isinstance(locations, dict):
+        description = locations.get(location)
+        if isinstance(description, str) and description.strip():
+            notes.append("Recurring location: " + description.strip())
+    for key, label in (("lighting", "Lighting"), ("camera", "Camera"), ("wardrobe", "Wardrobe")):
+        value = scene.get(key) or story.get(key)
+        if isinstance(value, str) and value.strip():
+            notes.append(label + ": " + value.strip())
+    return ". " + ". ".join(notes) if notes else ""
+
+
 def cast_guard(cast, story):
     if not cast:
         return ". Object or environment shot, no visible people, faces or characters."
@@ -219,6 +234,8 @@ def stage_keyframes(story, out: Path, only=None, **_):
             continue
         cast = cast_of(sc, story)
         scene_text = fill(sc.get("keyframe", sc["prompt"]), story)
+        # Optional director continuity notes, shared by still and motion prompts.
+        scene_text += continuity_notes(sc, story)
         if story.get("gool_audio"):
             scene_text += cast_guard(cast, story)
         use = "kontext" if (mode == "kontext" and cast) else "schnell"
@@ -259,7 +276,7 @@ def stage_clips(story, out: Path, only=None, steps=20, **_):
         dest = out / "clips" / f"{i:02d}.mp4"
         if not wanted(i, dest, only):
             continue
-        prompt = fill(sc.get("keyframe") or sc["prompt"], story) + ", " + story["style"]
+        prompt = fill(sc.get("keyframe") or sc["prompt"], story) + continuity_notes(sc, story) + ", " + story["style"]
         if story.get("gool_audio"):
             prompt += cast_guard(cast_of(sc, story), story)
             prompt += " Preserve the starting image identities, clothing and character count throughout the shot."
