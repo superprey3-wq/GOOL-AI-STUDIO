@@ -28,6 +28,21 @@ function StudioPlayer({src, fps, onMark}: {src:string; fps:number; onMark?:(time
   </div>
 }
 
+type DirectorNotes = {camera:string;lighting:string;wardrobe:string;location_id:string}
+function DirectorPanel({initial,locations,busy,onSave}: {initial?:DirectorNotes;locations:Record<string,string>;busy:boolean;onSave:(notes:DirectorNotes & {location_description:string})=>Promise<void>}) {
+  const [notes,setNotes]=useState<DirectorNotes>(initial||{camera:'',lighting:'',wardrobe:'',location_id:''})
+  const [description,setDescription]=useState(locations[notes.location_id]||'')
+  const [saved,setSaved]=useState(false)
+  const fields: [keyof DirectorNotes,string][]=[['camera','Камера и ракурс'],['lighting','Освещение'],['wardrobe','Одежда'],['location_id','Название постоянной локации']]
+  return <details className="border rounded p-2"><summary>Режиссёрские настройки</summary>
+    {fields.map(([key,label])=><label key={key} className="block text-xs">{label}<input className="block w-full bg-bg-surface border rounded p-1" maxLength={1000} value={notes[key]} onChange={e=>{const value=e.target.value;setNotes(old=>({...old,[key]:value}));if(key==='location_id')setDescription(locations[value]||'');setSaved(false)}}/></label>)}
+    <label className="block text-xs">Выбрать сохранённую локацию<select className="block w-full bg-bg-surface border rounded" value={Object.prototype.hasOwnProperty.call(locations,notes.location_id)?notes.location_id:''} onChange={e=>{const value=e.target.value;setNotes(old=>({...old,location_id:value}));setDescription(locations[value]||'');setSaved(false)}}><option value="">Новая / без локации</option>{Object.keys(locations).map(k=><option key={k}>{k}</option>)}</select></label>
+    <textarea className="block w-full bg-bg-surface border rounded p-1" maxLength={2000} placeholder="Постоянные детали интерьера (лучше по-английски)" value={description} onChange={e=>{setDescription(e.target.value);setSaved(false)}}/>
+    <button className="border rounded p-1" disabled={busy||!!notes.location_id.trim()&&!description.trim()} onClick={()=>{void onSave({...notes,location_description:description}).then(()=>setSaved(true)).catch(()=>setSaved(false))}}>Сохранить настройки</button>
+    <p className="text-xs">{saved?'Сохранено. Перегенерируйте кадр.':'Настройки применяются при следующей генерации кадра и анимации.'}</p>
+  </details>
+}
+
 function RegionRepair({src, busy, onRepair}: {src:string;busy:boolean;onRepair:(payload:{prompt:string;region:number[];character:string|null})=>void}) {
   const [start,setStart]=useState<number[]|null>(null)
   const [region,setRegion]=useState<number[]|null>(null)
@@ -89,7 +104,7 @@ export default function GoolStudio() {
   const [largeFrames,setLargeFrames] = useState(false)
   const reviewPanel = useRef<HTMLDivElement>(null)
   useEffect(() => { if (job?.status === 'review') reviewPanel.current?.scrollIntoView({block:'start',behavior:'smooth'}) }, [job?.status,job?.id])
-  const [frames, setFrames] = useState<{number: number; prompt: string; digest: string|null; review?: {verdict:string; reasons:string[]}|null}[]>([])
+  const [frames, setFrames] = useState<{number: number; prompt: string; digest: string|null; director?:DirectorNotes; locations?:Record<string,string>; review?: {verdict:string; reasons:string[]}|null}[]>([])
   const [reviewReasons,setReviewReasons] = useState<Record<number,string>>({})
   async function saveVerdict(frame: typeof frames[number], verdict:string) {
     setBusy(true); setError('')
@@ -247,6 +262,7 @@ export default function GoolStudio() {
             <label className="block text-xs">Заменить своим изображением<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if(file) void uploadFrame(frame.number,file) }}/></label>
             <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={3} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
             <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
+            <DirectorPanel key={job.id+':'+frame.number+':'+revision} initial={frame.director} locations={frame.locations||{}} busy={busy} onSave={async notes=>{setBusy(true);setError('');try{const res=await fetch(BASE+'/frames/'+frame.number+'/director',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(notes)});if(!res.ok)throw new Error(await res.text());const refreshed=await fetch(BASE+'/frames');if(!refreshed.ok)throw new Error(await refreshed.text());setFrames(await refreshed.json())}catch(e){setError(String(e));throw e}finally{setBusy(false)}}}/>
             <RegionRepair src={BASE + "/frames/" + frame.number + "?v=" + revision} busy={busy} onRepair={payload=>void action("/frames/"+frame.number+"/repair",payload)}/>
           </article>)}
         </div>
