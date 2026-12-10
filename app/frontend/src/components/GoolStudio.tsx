@@ -89,7 +89,16 @@ export default function GoolStudio() {
   const [largeFrames,setLargeFrames] = useState(false)
   const reviewPanel = useRef<HTMLDivElement>(null)
   useEffect(() => { if (job?.status === 'review') reviewPanel.current?.scrollIntoView({block:'start',behavior:'smooth'}) }, [job?.status,job?.id])
-  const [frames, setFrames] = useState<{number: number; prompt: string}[]>([])
+  const [frames, setFrames] = useState<{number: number; prompt: string; digest: string|null; review?: {verdict:string; reasons:string[]}|null}[]>([])
+  const [reviewReasons,setReviewReasons] = useState<Record<number,string>>({})
+  async function saveVerdict(frame: typeof frames[number], verdict:string) {
+    setBusy(true); setError('')
+    try {
+      const res=await fetch(BASE+'/frames/'+frame.number+'/verdict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest:frame.digest,verdict,reasons:verdict==='wrong'?[reviewReasons[frame.number]||'other']:[]})})
+      if(!res.ok) throw new Error(await res.text())
+      const review=await res.json(); setFrames(old=>old.map(f=>f.number===frame.number&&f.digest===frame.digest?{...f,review}:f))
+    } catch(e) {setError(String(e))} finally {setBusy(false)}
+  }
   const [revision, setRevision] = useState(0)
   const [descriptions, setDescriptions] = useState<Record<number,string>>({})
   const [projects, setProjects] = useState<{id:string;modified:number;editable?:boolean}[]>([])
@@ -227,10 +236,14 @@ export default function GoolStudio() {
       {job.status === 'review' && <div ref={reviewPanel} className="space-y-3">
         {job.frame_error && <p className="text-red-400">{job.frame_error}</p>}
         <h2 className="font-semibold">Проверьте раскадровку</h2><label className="flex gap-2"><input type="checkbox" checked={largeFrames} onChange={e=>setLargeFrames(e.target.checked)}/>Увеличенные кадры</label><label className="flex gap-2"><input type="checkbox" checked={intro} onChange={e=>setIntro(e.target.checked)}/>Добавить заставку «Архив 13» (5 секунд)</label>
+        <p>Контроль качества: принято {frames.filter(f=>f.review?.verdict==='approved').length} · брак {frames.filter(f=>f.review?.verdict==='wrong').length} · не проверено {frames.filter(f=>!f.review).length}</p>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {frames.map(frame => <article key={frame.number} className="border border-border-subtle rounded p-2 space-y-2">
             <img className="w-full object-contain" style={{maxHeight:largeFrames?400:150}} onError={e=>{e.currentTarget.alt="Не удалось загрузить кадр "+frame.number}} src={BASE + '/frames/' + frame.number + '?v=' + revision} alt={'Кадр ' + frame.number}/>
-            <p>Сцена {frame.number}</p>
+            <p>Сцена {frame.number} — {frame.review?.verdict==='approved'?'Принят':frame.review?.verdict==='wrong'?'Брак: '+frame.review.reasons.join(', '):'Не проверен'}</p>
+            <div className="flex flex-wrap gap-2"><button disabled={busy||!frame.digest} className="border rounded p-1" onClick={()=>void saveVerdict(frame,'approved')}>Кадр принят</button>
+            <select className="bg-bg-surface border rounded" value={reviewReasons[frame.number]||'other'} onChange={e=>setReviewReasons(old=>({...old,[frame.number]:e.target.value}))}>{Object.entries({identity:'Внешность',anatomy:'Анатомия',outfit:'Одежда',location:'Локация',pose:'Поза',other:'Другое'}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+            <button disabled={busy||!frame.digest} className="border rounded p-1" onClick={()=>void saveVerdict(frame,'wrong')}>Отметить брак</button></div>
             <label className="block text-xs">Заменить своим изображением<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if(file) void uploadFrame(frame.number,file) }}/></label>
             <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={3} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
             <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
