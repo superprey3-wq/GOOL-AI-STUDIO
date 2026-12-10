@@ -109,6 +109,79 @@ def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool 
     threading.Thread(target=run_episode, args=(episode, ident, review, False, aspect, intro, resolution, fps), daemon=True).start()
     return status()
 
+
+@router.get("/characters")
+def characters():
+    canon = json.loads((ROOT / "gool/canon.json").read_text(encoding="utf-8"))
+    return [{"key": k, "name": c["name"], "series": c["series"],
+             "approved": (ROOT / "assets/characters" / k / "approved.png").is_file(),
+             "candidate": (ROOT / "assets/characters" / k / "candidate.png").is_file()}
+            for k, c in canon["characters"].items()]
+
+def character_info(key):
+    canon = json.loads((ROOT / "gool/canon.json").read_text(encoding="utf-8"))
+    if key not in canon["characters"]:
+        raise HTTPException(404, "Unknown character")
+    return canon, canon["characters"][key], ROOT / "assets/characters" / key
+
+@router.get("/characters/{key}/image")
+def character_image(key: str, approved: bool = False):
+    _, _, folder = character_info(key)
+    path = folder / ("approved.png" if approved else "candidate.png")
+    if not path.is_file():
+        raise HTTPException(404, "Image unavailable")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+@router.post("/characters/{key}/generate")
+def generate_character(key: str):
+    canon, ch, folder = character_info(key)
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Render already running")
+        if (folder / "approved.png").exists():
+            raise HTTPException(409, "Character already approved")
+        job.update(status="running", stage="refs", progress=0, log=[], id=None,
+                   started_at=time.monotonic(), stage_at=time.monotonic(), finished_at=None)
+    def worker():
+        tmp = folder / "candidate_tmp.png"
+        try:
+            from scripts.render_story import comfy
+            from app.backend.pipeline.image_client import ImageClient
+            from PIL import Image
+            import secrets
+            folder.mkdir(parents=True, exist_ok=True)
+            comfy()
+            prompt = ("Single full body character, exactly one anthropomorphic animal, standing facing camera, "
+                      "plain studio background, expressive face, no text, " + ch["description"] + ", " +
+                      canon["series"][ch["series"]]["style"])
+            ImageClient("schnell").generate(prompt, tmp, 768, 1344, seed=secrets.randbelow(2**31))
+            with Image.open(tmp) as im:
+                im.verify()
+            tmp.replace(folder / "candidate.png")
+            with lock:
+                job.update(status="idle", progress=100, finished_at=time.monotonic())
+                job["log"].append(ch["name"] + ": образ готов к утверждению")
+        except Exception as exc:
+            with lock:
+                job.update(status="error", finished_at=time.monotonic())
+                job["log"].append(str(exc))
+        finally:
+            tmp.unlink(missing_ok=True)
+    threading.Thread(target=worker, daemon=True).start()
+    return status()
+
+@router.post("/characters/{key}/approve")
+def approve_character(key: str):
+    _, _, folder = character_info(key)
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Render already running")
+        try:
+            install(key, folder / "candidate.png")
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, str(exc))
+    return status()
+
 @router.post("/approve-test-refs")
 def approve():
     with lock:
