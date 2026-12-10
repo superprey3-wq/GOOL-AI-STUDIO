@@ -235,7 +235,9 @@ def frames():
             image = out / "keyframes" / f"{i:02d}.png"
             digest = sha256(image.read_bytes()).hexdigest() if image.is_file() else None
             result.append({"number": i, "prompt": sc.get("keyframe") or sc.get("prompt", ""),
-                           "digest": digest, "review": reviews.get(str(i), {}).get(digest or "", None)})
+                           "digest": digest, "review": reviews.get(str(i), {}).get(digest or "", None),
+                           "director": {k: sc.get(k, "") for k in ("camera", "lighting", "wardrobe", "location_id")},
+                           "locations": story.get("locations", {})})
         return result
 
 @router.post("/frames/{number}/verdict")
@@ -266,6 +268,41 @@ def frame_verdict(number: int, payload: dict = Body(...)):
         tmp.write_text(json.dumps(reviews, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
         return entry
+
+@router.post("/frames/{number}/director")
+def frame_director(number: int, payload: dict = Body(...)):
+    fields = ("camera", "lighting", "wardrobe", "location_id")
+    if any(not isinstance(payload.get(k, ""), str) or len(payload.get(k, "")) > 1000 for k in fields):
+        raise HTTPException(400, "Invalid director notes")
+    description = payload.get("location_description", "")
+    if not isinstance(description, str) or len(description) > 2000:
+        raise HTTPException(400, "Invalid location description")
+    with lock:
+        if job["status"] != "review":
+            raise HTTPException(409, "Storyboard not ready")
+        out = ROOT / "outputs" / ("gool_" + job["id"])
+        path = out / "story.json"
+        story = json.loads(path.read_text(encoding="utf-8"))
+        if not 1 <= number <= len(story["scenes"]):
+            raise HTTPException(404, "Scene unavailable")
+        scene = story["scenes"][number-1]
+        location = payload.get("location_id", "").strip()
+        locations = story.setdefault("locations", {})
+        if location and description.strip():
+            locations[location] = description.strip()
+        if location and location not in locations:
+            raise HTTPException(400, "Provide location description")
+        for key in fields:
+            scene[key] = payload.get(key, "").strip()
+        # Notes affect the next render, not the existing image.
+        tmp = path.with_suffix(".director.tmp")
+        tmp.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+        # Shared locations may affect any scene; invalidate motion cache.
+        for folder in ("clips", "smooth"):
+            for clip in (out / folder).glob("*.mp4"):
+                clip.unlink()
+        return {"saved": True}
 
 @router.get("/frames/{number}")
 def frame(number: int):
