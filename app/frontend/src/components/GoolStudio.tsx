@@ -266,7 +266,8 @@ export default function GoolStudio() {
             <RegionRepair src={BASE + "/frames/" + frame.number + "?v=" + revision} busy={busy} onRepair={payload=>void action("/frames/"+frame.number+"/repair",payload)}/>
           </article>)}
         </div>
-        <button disabled={busy || !frames.length} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume?intro='+intro)}>Утвердить кадры и начать анимацию</button>
+        {frames.some(f=>!f.digest||f.review?.verdict==="wrong") && <p className="text-red-400">Исправьте отсутствующие или бракованные кадры перед анимацией.</p>}
+        <button disabled={busy || !frames.length || frames.some(f=>!f.digest||f.review?.verdict==="wrong")} className="bg-accent text-white rounded px-4 py-2" onClick={() => void action('/resume?intro='+intro)}>Утвердить кадры и начать анимацию</button>
         <button disabled={busy} className="border rounded px-4 py-2 ml-2" onClick={() => void action("/discard-review")}>Закрыть редактор</button>
       </div>}
       {job.status === 'done' && job.repair_source && <div className="grid grid-cols-2 gap-3"><div><h3>До исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.repair_source+'/video'}/></div><div><h3>После исправления</h3><video controls className="w-full" src={BASE+'/projects/'+job.id+'/video'}/></div></div>}
