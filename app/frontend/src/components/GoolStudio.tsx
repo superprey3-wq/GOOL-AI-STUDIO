@@ -174,6 +174,7 @@ export default function GoolStudio() {
         {characters.filter(c=>c.series===episode).map(c=><div key={c.key} className="border rounded p-3 space-y-2">
           <strong>{c.name}</strong><p>{c.approved?'Утверждён':c.candidate?'Ожидает утверждения':'Образ отсутствует'}</p>
           {(c.approved||c.candidate)&&<img className="w-full object-contain max-h-80" src={BASE+'/characters/'+c.key+'/image?approved='+c.approved+'&v='+castRevision} alt={c.name}/>}
+          {c.approved&&<button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/unapprove')}>Отменить утверждение</button>}
           {!c.approved&&<><label className="block">Описание внешности (лучше по-английски)<textarea className="block w-full bg-bg-surface border rounded p-2" rows={4} disabled={disabled} value={characterDescriptions[c.key]??c.description} onChange={e=>setCharacterDescriptions(prev=>({...prev,[c.key]:e.target.value}))}/></label><button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/generate',{description:characterDescriptions[c.key]??c.description})}>{c.candidate?'Другой вариант':'Создать образ'}</button>{c.candidate&&<button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/approve')}>Утвердить образ</button>}</>}
         </div>)}
       </div>
