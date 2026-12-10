@@ -57,7 +57,8 @@ export default function GoolStudio() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [approved, setApproved] = useState(false)
-  const [characters,setCharacters] = useState<{key:string;name:string;series:string;approved:boolean;candidate:boolean}[]>([])
+  const [characters,setCharacters] = useState<{key:string;name:string;series:string;description:string;approved:boolean;candidate:boolean}[]>([])
+  const [characterDescriptions,setCharacterDescriptions] = useState<Record<string,string>>({})
   const [castRevision,setCastRevision] = useState(0)
   useEffect(()=>{
     fetch(BASE+'/characters').then(async r=>{if(!r.ok)throw new Error(await r.text());return r.json()}).then(data=>{setCharacters(data);setCastRevision(v=>v+1)}).catch(e=>setError(String(e)))
@@ -173,7 +174,7 @@ export default function GoolStudio() {
         {characters.filter(c=>c.series===episode).map(c=><div key={c.key} className="border rounded p-3 space-y-2">
           <strong>{c.name}</strong><p>{c.approved?'Утверждён':c.candidate?'Ожидает утверждения':'Образ отсутствует'}</p>
           {(c.approved||c.candidate)&&<img className="w-full object-contain max-h-80" src={BASE+'/characters/'+c.key+'/image?approved='+c.approved+'&v='+castRevision} alt={c.name}/>}
-          {!c.approved&&<><button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/generate')}>{c.candidate?'Другой вариант':'Создать образ'}</button>{c.candidate&&<button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/approve')}>Утвердить образ</button>}</>}
+          {!c.approved&&<><label className="block">Описание внешности (лучше по-английски)<textarea className="block w-full bg-bg-surface border rounded p-2" rows={4} disabled={disabled} value={characterDescriptions[c.key]??c.description} onChange={e=>setCharacterDescriptions(prev=>({...prev,[c.key]:e.target.value}))}/></label><button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/generate',{description:characterDescriptions[c.key]??c.description})}>{c.candidate?'Другой вариант':'Создать образ'}</button>{c.candidate&&<button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/approve')}>Утвердить образ</button>}</>}
         </div>)}
       </div>
     </div>
