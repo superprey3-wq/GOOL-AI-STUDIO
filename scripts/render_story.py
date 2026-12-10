@@ -250,6 +250,29 @@ def stage_keyframes(story, out: Path, only=None, **_):
                             reference=out / "refs" / f"{cast[0]}.png")
         else:
             client.generate(f"{scene_text}, {story['style']}", dest, w, h, seed=seed)
+        # Optional regional reference passes: sequential to fit laptop VRAM.
+        regions = sc.get("reference_regions", {})
+        if regions and story.get("gool_audio"):
+            from scripts.repair_frame import repair
+            from gool.reference_library import reference_path
+            from PIL import Image
+            import tempfile
+            if not isinstance(regions, dict) or any(key not in cast for key in regions):
+                raise ValueError("Reference regions must identify characters in this scene")
+            with tempfile.TemporaryDirectory(dir=dest.parent) as td:
+                current = dest
+                for index, (key, region) in enumerate(regions.items()):
+                    if not isinstance(region, list) or len(region) != 4 or not all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in region) or region[2]-region[0]<0.03 or region[3]-region[1]<0.03:
+                        raise ValueError("Invalid reference region for " + key)
+                    if not reference_path(key).is_file():
+                        raise ValueError("Missing approved reference for " + key)
+                    patch = Path(td) / f"pass_{index}.png"
+                    repair(current, patch, story["characters"][key]["description"] + ", " + story["style"], region, key)
+                    with Image.open(patch) as im:
+                        im.verify()
+                    current = patch
+                    log(f"  reference pass {i:02d}: {key}")
+                current.replace(dest)
         # Invalidate downstream renders when a keyframe changes.
         for j in range(i, len(story["scenes"]) + 1):
             if j != i and not story["scenes"][j-1].get("continue", story.get("continue_from_previous", False)):
