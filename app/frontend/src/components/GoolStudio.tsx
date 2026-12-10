@@ -43,7 +43,7 @@ function DirectorPanel({initial,locations,busy,onSave}: {initial?:DirectorNotes;
   </details>
 }
 
-function RegionRepair({src, busy, onRepair}: {src:string;busy:boolean;onRepair:(payload:{prompt:string;region:number[];character:string|null})=>void}) {
+function RegionRepair({src, busy, cast, onRepair}: {src:string;busy:boolean;cast:{key:string;name:string}[];onRepair:(payload:{prompt:string;region:number[];character:string|null})=>void}) {
   const [start,setStart]=useState<number[]|null>(null)
   const [region,setRegion]=useState<number[]|null>(null)
   const [prompt,setPrompt]=useState('')
@@ -60,7 +60,7 @@ function RegionRepair({src, busy, onRepair}: {src:string;busy:boolean;onRepair:(
       {region && <div className="absolute border-2 border-yellow-400 pointer-events-none" style={{left:region[0]*100+'%',top:region[1]*100+'%',width:(region[2]-region[0])*100+'%',height:(region[3]-region[1])*100+'%'}}/>}
     </div>
     <textarea className="block w-full bg-bg-surface border rounded p-2" placeholder="Что должно быть в выделенной области (лучше по-английски)" value={prompt} onChange={e=>setPrompt(e.target.value)}/>
-    <select className="bg-bg-surface border rounded p-2" value={character} onChange={e=>setCharacter(e.target.value)}><option value="">Без эталона</option><option value="kane">Кейн</option><option value="ellis">Элис</option></select>
+    <select className="bg-bg-surface border rounded p-2" value={character} onChange={e=>setCharacter(e.target.value)}><option value="">Без эталона</option>{cast.map(c=><option key={c.key} value={c.key}>{c.name}</option>)}</select>
     <button className="border rounded p-2" disabled={busy||!prompt.trim()||!region||region[2]-region[0]<0.03||region[3]-region[1]<0.03} onClick={()=>{if(region)onRepair({prompt,region,character:character||null})}}>Исправить выделенное</button>
   </details>
 }
@@ -263,7 +263,7 @@ export default function GoolStudio() {
             <label className="block text-xs">Описание кадра<textarea className="block w-full bg-bg-surface border rounded p-2" rows={3} value={descriptions[frame.number] ?? frame.prompt} onChange={e => setDescriptions(old => ({...old, [frame.number]:e.target.value}))}/></label>
             <button disabled={busy} className="border rounded px-2 py-1" onClick={() => void action('/frames/' + frame.number + '/regenerate', {prompt: descriptions[frame.number] ?? frame.prompt})}>Перегенерировать кадр</button>
             <DirectorPanel key={job.id+':'+frame.number+':'+revision} initial={frame.director} locations={frame.locations||{}} busy={busy} onSave={async notes=>{setBusy(true);setError('');try{const res=await fetch(BASE+'/frames/'+frame.number+'/director',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(notes)});if(!res.ok)throw new Error(await res.text());const refreshed=await fetch(BASE+'/frames');if(!refreshed.ok)throw new Error(await refreshed.text());setFrames(await refreshed.json())}catch(e){setError(String(e));throw e}finally{setBusy(false)}}}/>
-            <RegionRepair src={BASE + "/frames/" + frame.number + "?v=" + revision} busy={busy} onRepair={payload=>void action("/frames/"+frame.number+"/repair",payload)}/>
+            <RegionRepair cast={characters.filter(c=>c.approved)} src={BASE + "/frames/" + frame.number + "?v=" + revision} busy={busy} onRepair={payload=>void action("/frames/"+frame.number+"/repair",payload)}/>
           </article>)}
         </div>
         {frames.some(f=>!f.digest||f.review?.verdict==="wrong") && <p className="text-red-400">Исправьте отсутствующие или бракованные кадры перед анимацией.</p>}
