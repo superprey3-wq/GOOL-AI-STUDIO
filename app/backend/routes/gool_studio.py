@@ -113,7 +113,7 @@ def start(episode: str, review: bool = False, aspect: str = "9:16", intro: bool 
 @router.get("/characters")
 def characters():
     canon = json.loads((ROOT / "gool/canon.json").read_text(encoding="utf-8"))
-    return [{"key": k, "name": c["name"], "series": c["series"],
+    return [{"key": k, "name": c["name"], "series": c["series"], "description": c["description"],
              "approved": (ROOT / "assets/characters" / k / "approved.png").is_file(),
              "candidate": (ROOT / "assets/characters" / k / "candidate.png").is_file()}
             for k, c in canon["characters"].items()]
@@ -133,8 +133,11 @@ def character_image(key: str, approved: bool = False):
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 @router.post("/characters/{key}/generate")
-def generate_character(key: str):
+def generate_character(key: str, payload: dict = Body(default={})):
     canon, ch, folder = character_info(key)
+    description = str(payload.get("description", ch["description"])).strip()
+    if not description or len(description) > 4000:
+        raise HTTPException(400, "Invalid character description")
     with lock:
         if job["status"] in ("running", "review"):
             raise HTTPException(409, "Render already running")
@@ -152,12 +155,13 @@ def generate_character(key: str):
             folder.mkdir(parents=True, exist_ok=True)
             comfy()
             prompt = ("Single full body character, exactly one anthropomorphic animal, standing facing camera, "
-                      "plain studio background, expressive face, no text, " + ch["description"] + ", " +
+                      "plain studio background, expressive face, no text, " + description + ", " +
                       canon["series"][ch["series"]]["style"])
             ImageClient("schnell").generate(prompt, tmp, 768, 1344, seed=secrets.randbelow(2**31))
             with Image.open(tmp) as im:
                 im.verify()
             tmp.replace(folder / "candidate.png")
+            (folder / "candidate_description.txt").write_text(description, encoding="utf-8")
             with lock:
                 job.update(status="idle", progress=100, finished_at=time.monotonic())
                 job["log"].append(ch["name"] + ": образ готов к утверждению")
