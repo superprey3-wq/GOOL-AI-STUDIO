@@ -28,7 +28,10 @@ def repair(source, dest, prompt, region, character=None):
         n("noise","SetLatentNoiseMask",samples=["enc",0],mask=["m",0])
         model=["ck",0]
         if character:
-            ref=ROOT/"assets"/"characters"/character/"approved.png"
+            from gool.reference_library import reference_path
+            ref=reference_path(character)
+            if not ref.is_file():
+                raise ValueError("Approved character reference is missing")
             n("ref","LoadImage",image=c.upload(ref))
             n("loader","IPAdapterUnifiedLoader",model=model,preset="PLUS (high strength)")
             n("adapter","IPAdapterAdvanced",model=["loader",0],ipadapter=["loader",1],image=["ref",0],attn_mask=["m",0],weight=0.85,weight_type="linear",combine_embeds="concat",start_at=0.0,end_at=1.0,embeds_scaling="V only")
@@ -54,6 +57,6 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("source",type=Path);p.add_argument("dest",type=Path)
     p.add_argument("--prompt",required=True);p.add_argument("--region",nargs=4,type=float,required=True)
-    p.add_argument("--character",choices=["kane","ellis"])
+    p.add_argument("--character")
     a=p.parse_args()
     repair(a.source,a.dest,a.prompt,a.region,a.character)
