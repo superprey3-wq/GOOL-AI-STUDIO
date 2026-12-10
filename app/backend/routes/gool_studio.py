@@ -350,7 +350,7 @@ def repair_frame(number: int, payload: dict = Body(...)):
     prompt = str(payload.get("prompt", "")).strip()
     region = payload.get("region")
     character = payload.get("character")
-    if not prompt or len(prompt)>4000 or character not in (None,"kane","ellis"):
+    if not prompt or len(prompt)>4000 or (character is not None and not isinstance(character, str)):
         raise HTTPException(400,"Invalid repair settings")
     if not isinstance(region,list) or len(region)!=4 or not all(isinstance(v,(int,float)) and 0<=v<=1 for v in region) or region[2]-region[0]<0.03 or region[3]-region[1]<0.03:
         raise HTTPException(400,"Select a valid rectangle")
@@ -363,6 +363,10 @@ def repair_frame(number: int, payload: dict = Body(...)):
         frame=out/"keyframes"/f"{number:02d}.png"
         if not 1<=number<=len(story["scenes"]) or not frame.is_file():
             raise HTTPException(404,"Frame unavailable")
+        if character is not None:
+            from gool.reference_library import reference_path
+            if character not in story.get("characters", {}) or not reference_path(character).is_file():
+                raise HTTPException(400, "Approved reference unavailable for this character")
         job.update(status="running",stage="keyframes",stage_at=time.monotonic(),frame_error=None)
         job["log"].append(f"Локальное исправление сцены {number}")
     def worker():
