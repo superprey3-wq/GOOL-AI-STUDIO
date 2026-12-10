@@ -57,6 +57,11 @@ export default function GoolStudio() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [approved, setApproved] = useState(false)
+  const [characters,setCharacters] = useState<{key:string;name:string;series:string;approved:boolean;candidate:boolean}[]>([])
+  const [castRevision,setCastRevision] = useState(0)
+  useEffect(()=>{
+    fetch(BASE+'/characters').then(async r=>{if(!r.ok)throw new Error(await r.text());return r.json()}).then(data=>{setCharacters(data);setCastRevision(v=>v+1)}).catch(e=>setError(String(e)))
+  },[job?.status,busy])
   const [review, setReview] = useState(true)
   const [aspect, setAspect] = useState('9:16')
   const [intro, setIntro] = useState(true)
@@ -162,6 +167,16 @@ export default function GoolStudio() {
     <div className="grid grid-cols-2 gap-3">
       {[['archive13','Архив 13','Мистический детектив'],['relationships','Зверские отношения','Романтическая комедия']].map(([id,title,desc]) => <button key={id} disabled={disabled} onClick={() => setEpisode(id)} aria-pressed={episode === id} className={'text-left rounded border p-4 ' + (episode === id ? 'border-accent' : 'border-border-subtle')}><strong>{title}</strong><p className="text-sm text-text-muted">{desc}</p></button>)}
     </div>
+    <div className="border rounded p-4 space-y-3">
+      <h2 className="font-semibold">Персонажи мультсериала</h2>
+      <div className="grid grid-cols-2 gap-3">
+        {characters.filter(c=>c.series===episode).map(c=><div key={c.key} className="border rounded p-3 space-y-2">
+          <strong>{c.name}</strong><p>{c.approved?'Утверждён':c.candidate?'Ожидает утверждения':'Образ отсутствует'}</p>
+          {(c.approved||c.candidate)&&<img className="w-full object-contain max-h-80" src={BASE+'/characters/'+c.key+'/image?approved='+c.approved+'&v='+castRevision} alt={c.name}/>}
+          {!c.approved&&<><button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/generate')}>{c.candidate?'Другой вариант':'Создать образ'}</button>{c.candidate&&<button className="border rounded p-2" disabled={disabled} onClick={()=>void action('/characters/'+c.key+'/approve')}>Утвердить образ</button>}</>}
+        </div>)}
+      </div>
+    </div>
     <label className="block space-y-1"><span>Формат публикации</span>
       <select className="block bg-bg-surface border border-border-subtle rounded p-2" value={aspect} disabled={disabled} onChange={e => setAspect(e.target.value)}>
         <option value="9:16">9:16 — Reels, Shorts, Telegram (1080 × 1920)</option>
@@ -180,7 +195,7 @@ export default function GoolStudio() {
       <option value="relationships">Зверские отношения — серия 1</option>
     </select>
     <div className="flex flex-wrap gap-3">
-      <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>
+      {episode==="archive13" && <button className="border border-border-subtle rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/approve-test-refs')}>{approved ? 'Образы сохранены' : 'Утвердить Кейна и Элис из теста'}</button>}
       <button className="bg-accent text-white rounded px-4 py-2 disabled:opacity-50" disabled={disabled} onClick={() => void action('/start/' + episode + '?review=' + review + '&aspect=' + encodeURIComponent(aspect) + '&intro=' + intro + '&resolution=' + resolution + '&fps=' + fps)}>Создать мультфильм</button>
     </div>
     <div className="border rounded p-4 space-y-3">
