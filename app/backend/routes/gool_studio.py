@@ -320,10 +320,26 @@ def resume(intro: bool | None = None):
         if job["status"] != "review":
             raise HTTPException(409, "Storyboard not ready")
         episode, ident = job["episode"], job["id"]
+        from hashlib import sha256
+        out = ROOT / "outputs" / ("gool_" + ident)
+        story = json.loads((out / "story.json").read_text(encoding="utf-8"))
+        journal = out / "frame_review.json"
+        reviews = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else {}
+        blocked = []
+        for i in range(1, len(story["scenes"]) + 1):
+            image = out / "keyframes" / f"{i:02d}.png"
+            if not image.is_file():
+                blocked.append(i)
+                continue
+            digest = sha256(image.read_bytes()).hexdigest()
+            if reviews.get(str(i), {}).get(digest, {}).get("verdict") == "wrong":
+                blocked.append(i)
+        if blocked:
+            raise HTTPException(409, "Исправьте отсутствующие или бракованные кадры: " + ", ".join(map(str, blocked)))
         if intro is not None:
             path = ROOT / "outputs" / ("gool_" + ident) / "story.json"
             story = json.loads(path.read_text(encoding="utf-8"))
-            story["gool_intro"] = intro
+            story["gool_intro"] = bool(intro and (episode == "archive13" or (episode is None and story.get("gool_intro"))))
             path.write_text(json.dumps(story, ensure_ascii=False, indent=2), encoding="utf-8")
         job.update(status="running")
     threading.Thread(target=run_episode, args=(episode, ident, False, True), daemon=True).start()
