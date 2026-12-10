@@ -227,8 +227,45 @@ def frames():
             raise HTTPException(409, "Storyboard not ready")
         out = ROOT / "outputs" / ("gool_" + job["id"])
         story = json.loads((out / "story.json").read_text(encoding="utf-8"))
-        return [{"number": i, "prompt": sc.get("keyframe", sc["prompt"])}
-                for i, sc in enumerate(story["scenes"], 1)]
+        from hashlib import sha256
+        journal = out / "frame_review.json"
+        reviews = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else {}
+        result = []
+        for i, sc in enumerate(story["scenes"], 1):
+            image = out / "keyframes" / f"{i:02d}.png"
+            digest = sha256(image.read_bytes()).hexdigest() if image.is_file() else None
+            result.append({"number": i, "prompt": sc.get("keyframe") or sc.get("prompt", ""),
+                           "digest": digest, "review": reviews.get(str(i), {}).get(digest or "", None)})
+        return result
+
+@router.post("/frames/{number}/verdict")
+def frame_verdict(number: int, payload: dict = Body(...)):
+    from hashlib import sha256
+    reasons = payload.get("reasons", [])
+    verdict = payload.get("verdict")
+    allowed = {"identity", "anatomy", "outfit", "location", "pose", "other"}
+    if verdict not in ("approved", "wrong") or not isinstance(reasons, list) or any(not isinstance(x, str) or x not in allowed for x in reasons):
+        raise HTTPException(400, "Invalid verdict")
+    if verdict == "wrong" and not reasons:
+        raise HTTPException(400, "Select a reason")
+    with lock:
+        if job["status"] != "review" or number < 1:
+            raise HTTPException(409, "Storyboard not ready")
+        out = ROOT / "outputs" / ("gool_" + job["id"])
+        image = out / "keyframes" / f"{number:02d}.png"
+        if not image.is_file():
+            raise HTTPException(404, "Frame unavailable")
+        digest = sha256(image.read_bytes()).hexdigest()
+        if payload.get("digest") != digest:
+            raise HTTPException(409, "Frame changed; reload review")
+        path = out / "frame_review.json"
+        reviews = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        entry = {"verdict": verdict, "reasons": sorted(set(reasons)) if verdict == "wrong" else [], "at": time.time()}
+        reviews.setdefault(str(number), {})[digest] = entry
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(reviews, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+        return entry
 
 @router.get("/frames/{number}")
 def frame(number: int):
