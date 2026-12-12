@@ -781,7 +781,10 @@ def presenter_render(payload: dict = Body(...)):
             out.mkdir(parents=True, exist_ok=False)
             (out / "script.txt").write_text(script, encoding="utf-8")
             audio = out / "voice.wav"
-            speak(script, audio)
+            voice_python = ROOT / "app/runtime/presenter/venv/Scripts/python.exe"
+            if not voice_python.is_file():
+                raise RuntimeError("Presenter voice environment is missing")
+            subprocess.run([str(voice_python), "-m", "gool.host", "--script", str(out / "script.txt"), "--output", str(audio)], cwd=str(ROOT), check=True, timeout=1800)
             job.update(stage="edit", progress=60)
             from PIL import Image, ImageDraw, ImageFont
             im = Image.open(ASSETS / "portrait.png").convert("RGB")
