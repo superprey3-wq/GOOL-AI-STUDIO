@@ -23,7 +23,7 @@ def speak(text, output):
     import soundfile as sf
     from qwen_tts import Qwen3TTSModel
     model = Qwen3TTSModel.from_pretrained(
-        "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        str(ROOT / "app/runtime/presenter/models/qwen"),
         device_map="cuda:0" if torch.cuda.is_available() else "cpu",
         dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
         attn_implementation="sdpa")
