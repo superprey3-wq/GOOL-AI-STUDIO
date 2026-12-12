@@ -17,6 +17,8 @@ goto :launch
 python "%ROOT%\installer\bootstrap.py" || goto :failed
 
 :launch
+"%PY%" "%ROOT%\installer\setup_presenter.py"
+if errorlevel 1 echo [WARN] Presenter downloads incomplete. Retry on next launch.
 set "PATH=%ROOT%\app\runtime\ffmpeg;%PATH%"
 "%PY%" -c "from app.backend.main import app" || goto :failed
 "%PY%" "%ROOT%\installer\wait_backend.py" --timeout 3 >nul 2>&1
