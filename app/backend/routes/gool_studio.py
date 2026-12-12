@@ -683,8 +683,10 @@ def edit_script(ident: str, revised: dict = Body(...)):
 
 @router.get("/presenter")
 def presenter_status():
-    from gool.host import status as host_status
-    return host_status()
+    from gool.host import status as host_status, ASSETS
+    data = host_status()
+    data["transcript"] = (ASSETS / "voice.txt").read_text(encoding="utf-8") if data["voice_ready"] else ""
+    return data
 
 @router.post("/presenter/portrait")
 async def presenter_portrait(request: __import__("fastapi").Request):
@@ -761,20 +763,23 @@ def presenter_voice_preview():
 
 @router.post("/presenter/render")
 def presenter_render(payload: dict = Body(...)):
-    from gool.host import ASSETS, speak
+    from gool.host import ASSETS, status as host_status
     from datetime import date
+    if not host_status()["voice_ready"]:
+        raise HTTPException(400, "Save voice first")
+    audio_only = payload.get("audio_only") is True
     script = str(payload.get("text", "")).strip()
     try:
         day = date.fromisoformat(payload.get("date", ""))
     except (ValueError, TypeError):
         raise HTTPException(400, "Invalid date")
-    if not script or len(script) > 5000 or not (ASSETS / "portrait.png").is_file():
+    if not script or len(script) > 5000 or (not audio_only and not (ASSETS / "portrait.png").is_file()):
         raise HTTPException(400, "Import portrait and enter script")
     with lock:
         if job["status"] in ("running", "review"):
             raise HTTPException(409, "Studio busy")
         ident = uuid.uuid4().hex
-        job.update(status="running", stage="audio", progress=0, id=ident, log=[], repair_source=None)
+        job.update(status="running", stage="audio", progress=5, id=ident, log=["Загрузка модели и синтез речи"], repair_source=None, presenter_audio_only=audio_only)
     def worker():
         try:
             out = ROOT / "outputs" / ("gool_" + ident)
@@ -784,8 +789,14 @@ def presenter_render(payload: dict = Body(...)):
             voice_python = ROOT / "app/runtime/presenter/venv/Scripts/python.exe"
             if not voice_python.is_file():
                 raise RuntimeError("Presenter voice environment is missing")
-            subprocess.run([str(voice_python), "-m", "gool.host", "--script", str(out / "script.txt"), "--output", str(audio)], cwd=str(ROOT), check=True, timeout=1800)
-            job.update(stage="edit", progress=60)
+            with (out / "voice.log").open("wb") as diagnostic:
+                result = subprocess.run([str(voice_python), "-m", "gool.host", "--script", str(out / "script.txt"), "--output", str(audio)], cwd=str(ROOT), stdout=diagnostic, stderr=subprocess.STDOUT, timeout=1800)
+            if result.returncode:
+                raise RuntimeError((out / "voice.log").read_bytes()[-8000:].decode("utf-8", errors="replace"))
+            if audio_only:
+                job.update(status="done", progress=100, stage="audio", log=["Озвучка готова"])
+                return
+            job.update(stage="edit", progress=60, log=["Озвучка готова. Сборка видео"])
             from PIL import Image, ImageDraw, ImageFont
             im = Image.open(ASSETS / "portrait.png").convert("RGB")
             from PIL import ImageOps
@@ -802,3 +813,12 @@ def presenter_render(payload: dict = Body(...)):
             job.update(status="error", log=[str(exc)])
     threading.Thread(target=worker, daemon=True).start()
     return dict(job)
+
+@router.get("/presenter/generated-audio/{ident}")
+def presenter_generated_audio(ident: str):
+    if len(ident) != 32 or any(ch not in "0123456789abcdef" for ch in ident):
+        raise HTTPException(400, "Invalid job id")
+    path = ROOT / "outputs" / ("gool_" + ident) / "voice.wav"
+    if not path.is_file():
+        raise HTTPException(404, "Audio not ready")
+    return FileResponse(path, media_type="audio/wav")
