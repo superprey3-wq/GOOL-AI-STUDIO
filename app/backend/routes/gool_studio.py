@@ -715,3 +715,45 @@ def presenter_image():
     if not path.is_file():
         raise HTTPException(404, "Portrait not installed")
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/presenter/voice")
+async def presenter_voice(request: __import__("fastapi").Request, transcript: str):
+    from gool.host import ASSETS
+    if not transcript.strip() or len(transcript) > 12000:
+        raise HTTPException(400, "Provide the exact recording transcript")
+    data = await request.body()
+    if not data or len(data) > 30 * 1024 * 1024:
+        raise HTTPException(400, "Invalid audio size")
+    with lock:
+        if job["status"] == "running":
+            raise HTTPException(409, "Studio is busy")
+        ASSETS.mkdir(parents=True, exist_ok=True)
+        source = ASSETS / "voice_upload.tmp"
+        target = ASSETS / "voice_pending.wav"
+        try:
+            source.write_bytes(data)
+            ffmpeg = ROOT / "app/runtime/ffmpeg/ffmpeg.exe"
+            subprocess.run([str(ffmpeg) if ffmpeg.exists() else "ffmpeg", "-y", "-i", str(source),
+                            "-t", "120", "-vn", "-ac", "1", "-ar", "24000", str(target)],
+                           check=True, capture_output=True, timeout=60)
+            import wave
+            with wave.open(str(target), "rb") as audio:
+                if audio.getnframes() / audio.getframerate() < 3:
+                    raise ValueError("Recording too short")
+            target.replace(ASSETS / "voice.wav")
+            (ASSETS / "voice.txt").write_text(transcript.strip(), encoding="utf-8")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise HTTPException(400, "Cannot decode recording or recording too short")
+        finally:
+            source.unlink(missing_ok=True)
+            target.unlink(missing_ok=True)
+    return {"saved": True}
+
+@router.get("/presenter/voice")
+def presenter_voice_preview():
+    from gool.host import ASSETS
+    path = ASSETS / "voice.wav"
+    if not path.is_file():
+        raise HTTPException(404, "Voice not installed")
+    return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "no-store"})
