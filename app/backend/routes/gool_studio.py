@@ -679,3 +679,39 @@ def edit_script(ident: str, revised: dict = Body(...)):
         drafts[ident] = candidate
         job["script"] = candidate
     return status()
+
+
+@router.get("/presenter")
+def presenter_status():
+    from gool.host import status as host_status
+    return host_status()
+
+@router.post("/presenter/portrait")
+async def presenter_portrait(request: __import__("fastapi").Request):
+    from gool.host import ASSETS
+    from PIL import Image
+    from io import BytesIO
+    data = await request.body()
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(413, "Portrait too large")
+    try:
+        with Image.open(BytesIO(data)) as im:
+            if im.width * im.height > 24000000:
+                raise ValueError("Image too large")
+            portrait = im.convert("RGB")
+    except (OSError, ValueError):
+        raise HTTPException(400, "Invalid portrait")
+    with lock:
+        ASSETS.mkdir(parents=True, exist_ok=True)
+        tmp = ASSETS / "portrait.tmp"
+        portrait.save(tmp, format="PNG")
+        tmp.replace(ASSETS / "portrait.png")
+    return {"saved": True}
+
+@router.get("/presenter/portrait")
+def presenter_image():
+    from gool.host import ASSETS
+    path = ASSETS / "portrait.png"
+    if not path.is_file():
+        raise HTTPException(404, "Portrait not installed")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
