@@ -14,6 +14,19 @@ def status():
     return {**PROFILE, "portrait_ready": (ASSETS / "portrait.png").is_file(),
             "voice_ready": (ASSETS / "voice.wav").is_file() and (ASSETS / "voice.txt").is_file()}
 
+def prepare_speech(text):
+    """Apply optional local pronunciation overrides without changing the script."""
+    import re
+    dictionary = ASSETS / "pronunciation.json"
+    if dictionary.is_file():
+        entries = json.loads(dictionary.read_text(encoding="utf-8-sig"))
+        if not isinstance(entries, dict):
+            raise ValueError("pronunciation.json must contain a word-to-pronunciation object")
+        for word, spoken in sorted(entries.items(), key=lambda item: -len(item[0])):
+            if word and isinstance(spoken, str):
+                text = re.sub(r"(?<!\w)" + re.escape(word) + r"(?!\w)", lambda _: spoken, text, flags=re.IGNORECASE)
+    return text
+
 def speak(text, output):
     if not text.strip():
         raise ValueError("Empty script")
@@ -31,7 +44,7 @@ def speak(text, output):
     if audio.ndim == 2:
         audio = audio.mean(axis=1)
     wavs, sr = model.generate_voice_clone(
-        text=text, language="Russian", ref_audio=(audio, sample_rate),
+        text=prepare_speech(text), language="Russian", ref_audio=(audio, sample_rate),
         ref_text=(ASSETS / "voice.txt").read_text(encoding="utf-8").strip())
     output = Path(output)
     if output.exists():
