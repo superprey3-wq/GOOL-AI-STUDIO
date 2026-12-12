@@ -71,9 +71,9 @@ export default function GoolStudio() {
   const [hostText,setHostText]=useState('')
   const [transcript,setTranscript]=useState('')
   const [hostVoice,setHostVoice]=useState<File|null>(null)
-  const [hostStatus,setHostStatus]=useState<{portrait_ready:boolean;voice_ready:boolean}|null>(null)
+  const [hostStatus,setHostStatus]=useState<{portrait_ready:boolean;voice_ready:boolean;transcript?:string}|null>(null)
   const [hostRevision,setHostRevision]=useState(0)
-  useEffect(()=>{fetch(BASE+'/presenter').then(r=>r.json()).then(setHostStatus).catch(()=>{})},[hostRevision])
+  useEffect(()=>{fetch(BASE+'/presenter').then(r=>r.json()).then(data=>{setHostStatus(data);setTranscript(data.transcript||'')}).catch(e=>setError(String(e)))},[hostRevision])
   async function hostUpload(path:string,file:File) {
     setBusy(true);setError('')
     try {const r=await fetch(BASE+path,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});if(!r.ok)throw new Error(await r.text());setHostRevision(v=>v+1)}catch(e){setError(String(e))}finally{setBusy(false)}
@@ -211,10 +211,12 @@ export default function GoolStudio() {
     <label className="block">Дата выпуска <input type="date" value={hostDate} onChange={e=>setHostDate(e.target.value)}/></label>
     <textarea className="w-full bg-bg-surface border rounded p-2" rows={12} placeholder="Текст гороскопа или поздравления" value={hostText} onChange={e=>setHostText(e.target.value)}/>
     <button className="border rounded p-3" disabled={disabled||!hostStatus?.portrait_ready||!hostStatus?.voice_ready||!hostText.trim()||!hostDate} onClick={()=>void action('/presenter/render',{text:hostText,date:hostDate})}>Создать выпуск (макет)</button>
+    <button className="border rounded p-3" disabled={disabled||!hostStatus?.voice_ready||!hostText.trim()||!hostDate} onClick={()=>void action('/presenter/render',{text:hostText,date:hostDate,audio_only:true})}>Прослушать озвучку</button>
     <p>{job?.status} {job?.progress}%</p>
     {(error||connectionError)&&<p className="text-red-400">{error||connectionError}</p>}
     <pre className="whitespace-pre-wrap">{job?.log.join('\n')}</pre>
-    {job?.status==='done'&&<StudioPlayer fps={24} src={BASE+'/video?v='+job.id}/>}
+    {job?.status==='done'&&job.stage==='audio'&&<audio controls src={BASE+'/presenter/generated-audio/'+job.id}/>}
+    {job?.status==='done'&&job.stage!=='audio'&&<StudioPlayer fps={24} src={BASE+'/video?v='+job.id}/>}
   </section>
   return <section className="h-full overflow-auto p-6 space-y-4" style={{colorScheme:"dark"}}>
     <button className="border rounded p-2" onClick={()=>setHostMode(true)}>Звёзды с Сергеем</button>
