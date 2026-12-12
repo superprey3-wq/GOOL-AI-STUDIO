@@ -66,6 +66,18 @@ function RegionRepair({src, busy, cast, onRepair}: {src:string;busy:boolean;cast
 }
 
 export default function GoolStudio() {
+  const [hostMode,setHostMode]=useState(true)
+  const [hostDate,setHostDate]=useState('2026-12-13')
+  const [hostText,setHostText]=useState('')
+  const [transcript,setTranscript]=useState('')
+  const [hostVoice,setHostVoice]=useState<File|null>(null)
+  const [hostStatus,setHostStatus]=useState<{portrait_ready:boolean;voice_ready:boolean}|null>(null)
+  const [hostRevision,setHostRevision]=useState(0)
+  useEffect(()=>{fetch(BASE+'/presenter').then(r=>r.json()).then(setHostStatus).catch(()=>{})},[hostRevision])
+  async function hostUpload(path:string,file:File) {
+    setBusy(true);setError('')
+    try {const r=await fetch(BASE+path,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});if(!r.ok)throw new Error(await r.text());setHostRevision(v=>v+1)}catch(e){setError(String(e))}finally{setBusy(false)}
+  }
   const [episode, setEpisode] = useState('archive13')
   const [job, setJob] = useState<Job | null>(null)
   const [connectionError, setConnectionError] = useState('')
@@ -186,7 +198,26 @@ export default function GoolStudio() {
   }
   const disabled = busy || !job || (job.status === 'running' || job.status === 'review')
   const quality = "?review=" + review + "&aspect=" + encodeURIComponent(aspect) + "&intro=" + intro + "&resolution=" + resolution + "&fps=" + fps
+  if(hostMode) return <section className="h-full overflow-auto p-6 space-y-4" style={{colorScheme:"dark"}}>
+    <h1 className="text-xl font-semibold">GOOL AI STUDIO — Звёзды с Сергеем</h1>
+    <button className="border rounded p-2" onClick={()=>setHostMode(false)}>Мультсериалы и редактор</button>
+    <p>Первый режим: озвученный вертикальный видеомакет. Анимация губ пока не подключена.</p>
+    <label className="block">Образ ведущего <input type="file" accept="image/*" disabled={disabled} onChange={e=>{const f=e.target.files?.[0];if(f)void hostUpload('/presenter/portrait',f)}}/></label>
+    {hostStatus?.portrait_ready&&<img className="max-h-80 object-contain" src={BASE+'/presenter/portrait?v='+hostRevision}/>}
+    <label className="block">Запись голоса <input type="file" accept="audio/*" onChange={e=>setHostVoice(e.target.files?.[0]||null)}/></label>
+    <textarea className="w-full bg-bg-surface border rounded p-2" placeholder="Точный текст записи голоса" value={transcript} onChange={e=>setTranscript(e.target.value)}/>
+    <button className="border rounded p-2" disabled={disabled||!hostVoice||!transcript.trim()} onClick={()=>{if(hostVoice)void hostUpload('/presenter/voice?transcript='+encodeURIComponent(transcript),hostVoice)}}>Сохранить голос</button>
+    {hostStatus?.voice_ready&&<audio controls src={BASE+'/presenter/voice?v='+hostRevision}/>}
+    <label className="block">Дата выпуска <input type="date" value={hostDate} onChange={e=>setHostDate(e.target.value)}/></label>
+    <textarea className="w-full bg-bg-surface border rounded p-2" rows={12} placeholder="Текст гороскопа или поздравления" value={hostText} onChange={e=>setHostText(e.target.value)}/>
+    <button className="border rounded p-3" disabled={disabled||!hostStatus?.portrait_ready||!hostStatus?.voice_ready||!hostText.trim()||!hostDate} onClick={()=>void action('/presenter/render',{text:hostText,date:hostDate})}>Создать выпуск (макет)</button>
+    <p>{job?.status} {job?.progress}%</p>
+    {(error||connectionError)&&<p className="text-red-400">{error||connectionError}</p>}
+    <pre className="whitespace-pre-wrap">{job?.log.join('\n')}</pre>
+    {job?.status==='done'&&<StudioPlayer fps={24} src={BASE+'/video?v='+job.id}/>}
+  </section>
   return <section className="h-full overflow-auto p-6 space-y-4" style={{colorScheme:"dark"}}>
+    <button className="border rounded p-2" onClick={()=>setHostMode(true)}>Звёзды с Сергеем</button>
     <h1 className="text-xl font-semibold">GOOL AI STUDIO — мультсериалы</h1>
     <p className="text-sm text-text-muted">Локальная генерация эпизода: от озвучки до MP4. Экспериментальный режим.</p>
     <div className="grid grid-cols-2 gap-3">
