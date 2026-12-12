@@ -1,0 +1,28 @@
+{
+  "default": "winter_calendar",
+  "themes": [
+    {
+      "id": "classic",
+      "file": "classic.png",
+      "name": "Волшебная студия"
+    },
+    {
+      "id": "winter",
+      "file": "winter.png",
+      "name": "Новогодняя студия"
+    },
+    {
+      "id": "winter_calendar",
+      "file": "winter_calendar.png",
+      "name": "Новогодняя студия с календарём",
+      "calendar": {
+        "dynamic": true,
+        "locale": "ru-RU",
+        "timezone": "Europe/Moscow",
+        "requires_overlay": true
+      }
+    }
+  ],
+  "identity": "Approved stylized 3D Sergey, blue eyes, swept brown hair, reddish beard",
+  "assets_pending_import": true
+}
