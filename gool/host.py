@@ -25,10 +25,13 @@ def speak(text, output):
     model = Qwen3TTSModel.from_pretrained(
         str(ROOT / "app/runtime/presenter/models/qwen"),
         device_map="cuda:0" if torch.cuda.is_available() else "cpu",
-        dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
+        dtype=torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float32,
         attn_implementation="sdpa")
+    audio, sample_rate = sf.read(str(ASSETS / "voice.wav"), dtype="float32")
+    if audio.ndim == 2:
+        audio = audio.mean(axis=1)
     wavs, sr = model.generate_voice_clone(
-        text=text, language="Russian", ref_audio=str(ASSETS / "voice.wav"),
+        text=text, language="Russian", ref_audio=(audio, sample_rate),
         ref_text=(ASSETS / "voice.txt").read_text(encoding="utf-8").strip())
     output = Path(output)
     if output.exists():
