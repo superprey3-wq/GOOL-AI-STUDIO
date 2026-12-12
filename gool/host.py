@@ -1,0 +1,49 @@
+"""Local virtual presenter assets and optional Qwen3-TTS voice cloning."""
+import argparse
+from pathlib import Path
+import json
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "assets" / "presenter"
+MODES = ("horoscope", "birthday", "advertisement", "holiday", "custom")
+PROFILE = {"name": "Сергей", "show": "Звёзды с Сергеем",
+           "tone": "Добрый житейский юмор без оскорблений",
+           "outro": "Звёзды подсказывают, а счастье создаём сами. Обнял, до завтра!",
+           "modes": MODES}
+
+def status():
+    return {**PROFILE, "portrait_ready": (ASSETS / "portrait.png").is_file(),
+            "voice_ready": (ASSETS / "voice.wav").is_file() and (ASSETS / "voice.txt").is_file()}
+
+def speak(text, output):
+    if not text.strip():
+        raise ValueError("Empty script")
+    if not status()["voice_ready"]:
+        raise ValueError("Provide local voice.wav and exact transcript voice.txt")
+    import torch
+    import soundfile as sf
+    from qwen_tts import Qwen3TTSModel
+    model = Qwen3TTSModel.from_pretrained(
+        "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        device_map="cuda:0" if torch.cuda.is_available() else "cpu",
+        dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
+        attn_implementation="sdpa")
+    wavs, sr = model.generate_voice_clone(
+        text=text, language="Russian", ref_audio=str(ASSETS / "voice.wav"),
+        ref_text=(ASSETS / "voice.txt").read_text(encoding="utf-8").strip())
+    output = Path(output)
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(output), wavs[0], sr)
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--script", type=Path)
+    p.add_argument("--output", type=Path)
+    a = p.parse_args()
+    if a.script and a.output:
+        speak(a.script.read_text(encoding="utf-8"), a.output)
+    elif a.script or a.output:
+        p.error("Both --script and --output are required")
+    else:
+        print(json.dumps(status(), ensure_ascii=False))
