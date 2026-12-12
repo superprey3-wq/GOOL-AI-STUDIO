@@ -796,18 +796,9 @@ def presenter_render(payload: dict = Body(...)):
             if audio_only:
                 job.update(status="done", progress=100, stage="audio", log=["Озвучка готова"])
                 return
-            job.update(stage="edit", progress=60, log=["Озвучка готова. Сборка видео"])
-            from PIL import Image, ImageDraw, ImageFont
-            im = Image.open(ASSETS / "portrait.png").convert("RGB")
-            from PIL import ImageOps
-            canvas = ImageOps.fit(im, (1080, 1920), centering=(0.5, 0.4))
-            draw = ImageDraw.Draw(canvas)
-            font = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", 52)
-            draw.rounded_rectangle((70, 90, 1010, 190), radius=25, fill="#24163f")
-            draw.text((540, 140), day.strftime("%d.%m.%Y"), font=font, anchor="mm", fill="#ffdf91")
-            canvas.save(out / "cover.png")
-            ffmpeg = ROOT / "app/runtime/ffmpeg/ffmpeg.exe"
-            subprocess.run([str(ffmpeg) if ffmpeg.exists() else "ffmpeg", "-y", "-loop", "1", "-i", str(out / "cover.png"), "-i", str(audio), "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-r", "24", "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out / "final.mp4")], check=True, capture_output=True, timeout=600)
+            job.update(stage="edit", progress=60, log=["Озвучка готова. Анимация ведущего и сборка студии"])
+            from gool.presenter_animation import render
+            render(ROOT, ASSETS / "portrait.png", audio, out, day)
             job.update(status="done", progress=100, stage="edit")
         except Exception as exc:
             job.update(status="error", log=[str(exc)])
