@@ -757,3 +757,45 @@ def presenter_voice_preview():
     if not path.is_file():
         raise HTTPException(404, "Voice not installed")
     return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/presenter/render")
+def presenter_render(payload: dict = Body(...)):
+    from gool.host import ASSETS, speak
+    from datetime import date
+    script = str(payload.get("text", "")).strip()
+    try:
+        day = date.fromisoformat(payload.get("date", ""))
+    except (ValueError, TypeError):
+        raise HTTPException(400, "Invalid date")
+    if not script or len(script) > 5000 or not (ASSETS / "portrait.png").is_file():
+        raise HTTPException(400, "Import portrait and enter script")
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Studio busy")
+        ident = uuid.uuid4().hex
+        job.update(status="running", stage="audio", progress=0, id=ident, log=[], repair_source=None)
+    def worker():
+        try:
+            out = ROOT / "outputs" / ("gool_" + ident)
+            out.mkdir(parents=True, exist_ok=False)
+            (out / "script.txt").write_text(script, encoding="utf-8")
+            audio = out / "voice.wav"
+            speak(script, audio)
+            job.update(stage="edit", progress=60)
+            from PIL import Image, ImageDraw, ImageFont
+            im = Image.open(ASSETS / "portrait.png").convert("RGB")
+            from PIL import ImageOps
+            canvas = ImageOps.fit(im, (1080, 1920), centering=(0.5, 0.4))
+            draw = ImageDraw.Draw(canvas)
+            font = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", 52)
+            draw.rounded_rectangle((70, 90, 1010, 190), radius=25, fill="#24163f")
+            draw.text((540, 140), day.strftime("%d.%m.%Y"), font=font, anchor="mm", fill="#ffdf91")
+            canvas.save(out / "cover.png")
+            ffmpeg = ROOT / "app/runtime/ffmpeg/ffmpeg.exe"
+            subprocess.run([str(ffmpeg) if ffmpeg.exists() else "ffmpeg", "-y", "-loop", "1", "-i", str(out / "cover.png"), "-i", str(audio), "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-r", "24", "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out / "final.mp4")], check=True, capture_output=True, timeout=600)
+            job.update(status="done", progress=100, stage="edit")
+        except Exception as exc:
+            job.update(status="error", log=[str(exc)])
+    threading.Thread(target=worker, daemon=True).start()
+    return dict(job)
