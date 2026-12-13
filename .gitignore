@@ -46,3 +46,11 @@ memory/
 
 .orchestrator/logs/
 .orchestrator/tmp/
+
+# Private presenter material and the opt-in LTX cache/output
+/assets/presenter/portrait.png
+/assets/presenter/voice.wav
+/assets/presenter/voice.txt
+/assets/presenter/*.tmp
+/app/runtime/ltx_hf/
+/LTX-presenter-test.json
