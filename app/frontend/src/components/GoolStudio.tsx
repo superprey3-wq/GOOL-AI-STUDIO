@@ -73,6 +73,21 @@ export default function GoolStudio() {
   const [hostVoice,setHostVoice]=useState<File|null>(null)
   const [hostStatus,setHostStatus]=useState<{portrait_ready:boolean;voice_ready:boolean;transcript?:string}|null>(null)
   const [hostRevision,setHostRevision]=useState(0)
+  const [sergeyFrame,setSergeyFrame]=useState<File|null>(null)
+  const [valeraFrame,setValeraFrame]=useState<File|null>(null)
+  async function renderPreview() {
+    if (!sergeyFrame || !valeraFrame) return
+    const frames = new FormData()
+    frames.append('first',sergeyFrame)
+    frames.append('second',valeraFrame)
+    setBusy(true);setError('')
+    try {
+      const r=await fetch(BASE+'/presenter/preview',{method:'POST',headers:{'X-Gool-Studio':'presenter-preview'},body:frames})
+      const data=await r.json()
+      if(!r.ok)throw new Error(typeof data.detail==='string' ? data.detail : 'Не удалось запустить пробный фрагмент.')
+      setJob(data)
+    } catch(e) {setError(String(e))} finally {setBusy(false)}
+  }
   useEffect(()=>{fetch(BASE+'/presenter').then(r=>r.json()).then(data=>{setHostStatus(data);setTranscript(data.transcript||'')}).catch(e=>setError(String(e)))},[hostRevision])
   async function hostUpload(path:string,file:File) {
     setBusy(true);setError('')
@@ -212,6 +227,13 @@ export default function GoolStudio() {
     <textarea className="w-full bg-bg-surface border rounded p-2" rows={12} placeholder="Текст гороскопа или поздравления" value={hostText} onChange={e=>setHostText(e.target.value)}/>
     <button className="border rounded p-3" disabled={disabled||!hostStatus?.portrait_ready||!hostStatus?.voice_ready||!hostText.trim()||!hostDate} onClick={()=>void action('/presenter/render',{text:hostText,date:hostDate})}>Создать выпуск (макет)</button>
     <button className="border rounded p-3" disabled={disabled||!hostStatus?.voice_ready||!hostText.trim()||!hostDate} onClick={()=>void action('/presenter/render',{text:hostText,date:hostDate,audio_only:true})}>Прослушать озвучку</button>
+    <div className="border rounded p-3 space-y-2">
+      <h2 className="font-semibold">Пробный фрагмент LTX</h2>
+      <p className="text-sm">Два отдельных кадра: Сергей идёт к знакам зодиака, Валера поднимает банку. Студия использует готовые реплики 7 и 8 и сохраняет ролик отдельно. Нужен уже запущенный сервер LTX первого выпуска; собирать схему в ComfyUI не надо.</p>
+      <label className="block">Кадр 7: Сергей, общий план <input type="file" accept="image/png,image/jpeg" disabled={disabled} onChange={e=>setSergeyFrame(e.target.files?.[0]||null)}/></label>
+      <label className="block">Кадр 8: Валера с банкой, ближе <input type="file" accept="image/png,image/jpeg" disabled={disabled} onChange={e=>setValeraFrame(e.target.files?.[0]||null)}/></label>
+      <button className="border rounded p-3" disabled={disabled||!sergeyFrame||!valeraFrame} onClick={()=>void renderPreview()}>Собрать пробный фрагмент</button>
+    </div>
     <p>{job?.status} {job?.progress}%</p>
     {(error||connectionError)&&<p className="text-red-400">{error||connectionError}</p>}
     <pre className="whitespace-pre-wrap">{job?.log.join('\n')}</pre>

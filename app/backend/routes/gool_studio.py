@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Body
+from fastapi import APIRouter, HTTPException, Body, File, Request, UploadFile
 from fastapi.responses import FileResponse
 from gool.reference_library import install
 
@@ -813,3 +813,47 @@ def presenter_generated_audio(ident: str):
     if not path.is_file():
         raise HTTPException(404, "Audio not ready")
     return FileResponse(path, media_type="audio/wav")
+
+
+@router.post("/presenter/preview")
+def presenter_preview(request: Request, first: UploadFile = File(...), second: UploadFile = File(...)):
+    """Run a separate two-shot preview, never overwriting the first episode."""
+    from gool import presenter_preview as preview
+    origin = request.headers.get("origin")
+    if origin not in (None, "null", "http://localhost:5173", "http://127.0.0.1:5173") or request.headers.get("x-gool-studio") != "presenter-preview":
+        raise HTTPException(403, "Use the local Studio interface")
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Студия уже занята.")
+    try:
+        config = preview.local_sources(ROOT)
+        pictures = preview.prepare_images(first.file.read(preview.MAX_IMAGE + 1), second.file.read(preview.MAX_IMAGE + 1))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    with lock:
+        if job["status"] in ("running", "review"):
+            raise HTTPException(409, "Студия уже занята.")
+        ident = uuid.uuid4().hex
+        now = time.monotonic()
+        job.clear()
+        job.update(status="running", stage="presenter_preview", progress=5, id=ident,
+                   log=["Пробный фрагмент: сцены 7 и 8"], started_at=now, stage_at=now, finished_at=None)
+    def emit(message):
+        with lock:
+            job["log"].append(message)
+            if message.startswith("Готова сцена"):
+                job["progress"] += 40
+    def worker():
+        try:
+            preview.render(config, pictures, ROOT / "outputs" / ("gool_" + ident), emit)
+        except Exception as exc:
+            with lock:
+                job.update(status="error", finished_at=time.monotonic())
+                job["log"].append(str(exc))
+        else:
+            with lock:
+                job.update(status="done", progress=100, finished_at=time.monotonic())
+                job["log"].append("Пробный фрагмент готов. Первый выпуск не изменён.")
+    threading.Thread(target=worker, daemon=True).start()
+    return status()
