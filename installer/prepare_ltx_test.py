@@ -68,9 +68,34 @@ def validate_runtime(info, graph, require_models):
             if name.startswith(directory + "/") and name.split("/", 1)[1] not in names:
                 raise RuntimeError(f"ComfyUI cannot see {name} in the {loader} menu.")
 
+def patch_audio_vae(comfy):
+    """Apply a narrowly scoped, reversible dtype fix to the installed audio VAE."""
+    path = comfy / "comfy/ldm/lightricks/vae/audio_vae.py"
+    source = path.read_text(encoding="utf-8")
+    old = "latents = self.autoencoder.encode(mel_spec)"
+    new = ("latents = self.autoencoder.encode(mel_spec.to("
+           "dtype=next(self.autoencoder.encoder.parameters()).dtype))")
+    if source.count(new) == 1 and old not in source:
+        return
+    if source.count(old) != 1 or new in source:
+        raise RuntimeError("Audio VAE source differs from the expected version; no patch applied.")
+    patched = source.replace(old, new, 1)
+    compile(patched, str(path), "exec")
+    backup = path.with_suffix(".py.gool-original")
+    if backup.exists() and backup.read_text(encoding="utf-8") != source:
+        raise RuntimeError("Existing Audio VAE backup differs; no patch applied.")
+    if not backup.exists():
+        backup.write_text(source, encoding="utf-8")
+    temp = path.with_suffix(".py.gool-tmp")
+    temp.write_text(patched, encoding="utf-8")
+    temp.replace(path)
+    print("Audio VAE dtype patch applied; original saved:", backup, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="Check runtime without downloading weights or using the portrait.")
+    parser.add_argument("--patch-audio", action="store_true", help="Apply the local Audio VAE dtype fix before launching.")
     args = parser.parse_args()
     comfy = comfy_root()
     check_flags(comfy)
@@ -86,6 +111,8 @@ def main():
             sock.bind((HOST, PORT))
         except OSError as exc:
             raise RuntimeError(f"Port {PORT} is already in use. Close the prior LTX test.") from exc
+    if args.patch_audio:
+        patch_audio_vae(comfy)
     proc = subprocess.Popen([sys.executable, str(comfy / "main.py"), "--listen", HOST,
                              "--port", str(PORT), *FLAGS], cwd=comfy)
     try:
