@@ -54,3 +54,11 @@ memory/
 /assets/presenter/*.tmp
 /app/runtime/ltx_hf/
 /LTX-presenter-test.json
+
+
+# Local director: personal references, cloned voices, graph, and runtime
+/assets/director/
+/LTX-presenter-api.json
+/app/runtime/presenter/
+/assets/presenter/voice_pending.wav
+/assets/presenter/pronunciation.json

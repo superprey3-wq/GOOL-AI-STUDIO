@@ -16,6 +16,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m compileall -q gool app/backend scripts
       - run: python -m unittest discover -s tests -p test_gool_repair.py -v
+      - run: python -m pip install pillow fastapi httpx python-multipart
+      - run: python -m unittest gool.test_director gool.test_presenter_preview -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -45,3 +47,4 @@ jobs:
         run: npm run build:renderer
       - working-directory: app/frontend
         run: node -e "const fs=require('fs'); if(!fs.existsSync('node_modules/electron/dist/electron.exe')) process.exit(1)"
+

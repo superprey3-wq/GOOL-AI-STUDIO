@@ -17,8 +17,10 @@ goto :launch
 python "%ROOT%\installer\bootstrap.py" || goto :failed
 
 :launch
-"%PY%" "%ROOT%\installer\setup_presenter.py"
-if errorlevel 1 echo [WARN] Presenter downloads incomplete. Retry on next launch.
+rem Optional legacy presenter downloads are explicit only.
+if /I "%~1"=="--setup-presenter" (
+  "%PY%" "%ROOT%\installer\setup_presenter.py" || goto :failed
+)
 set "PATH=%ROOT%\app\runtime\ffmpeg;%PATH%"
 "%PY%" -c "from app.backend.main import app" || goto :failed
 "%PY%" "%ROOT%\installer\wait_backend.py" --timeout 3 >nul 2>&1
@@ -38,3 +40,4 @@ exit /b 0
 echo [ERROR] GOOL AI STUDIO startup failed. See console output above.
 pause
 exit /b 1
+

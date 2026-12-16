@@ -144,10 +144,18 @@ def _worker_loop():
                 .first()
             )
             if item:
-                item.status = "running"
-                item.started_at = datetime.utcnow()
-                db.commit()
-                _run_pipeline(item.id, item.project_id)
+                # The director reserves the GOOL job slot before starting a GPU task.
+                from app.backend.routes import gool_studio
+                with gool_studio.lock:
+                    blocked = gool_studio.job.get("stage") == "director" and gool_studio.job["status"] == "running"
+                    if not blocked:
+                        item.status = "running"
+                        item.started_at = datetime.utcnow()
+                        db.commit()
+                if blocked:
+                    time.sleep(2)
+                else:
+                    _run_pipeline(item.id, item.project_id)
             else:
                 time.sleep(2)
         except Exception as e:
@@ -620,3 +628,4 @@ def _load_skill(skill_id: str) -> dict | None:
         with open(skill_file) as f:
             return json.load(f)
     return None
+

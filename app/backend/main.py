@@ -12,7 +12,7 @@ from app.backend.routes import (
     projects, generation, models, skills, system, templates, versions, batch,
     updates, voices, longform,
 )
-from app.backend.routes import gool_studio
+from app.backend.routes import gool_studio, director
 from app.backend.version import VERSION, BUILD
 
 
@@ -40,6 +40,7 @@ app.add_middleware(
 )
 
 app.include_router(gool_studio.router)
+app.include_router(director.router)
 app.include_router(system.router)
 app.include_router(projects.router)
 app.include_router(generation.router)
@@ -73,3 +74,4 @@ def version():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("app.backend.main:app", host="127.0.0.1", port=7860, reload=False)
+

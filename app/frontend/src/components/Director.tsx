@@ -1,0 +1,157 @@
+import { useEffect, useState } from 'react'
+
+const BASE = 'http://localhost:7860/director'
+type Character = { name: string; description: string; image_ready: boolean; voice_ready: boolean }
+type Registry = { characters: Record<string, Character>; studio_ready: boolean }
+type Scene = { speaker: string; text: string; frame: string; action: string; camera: string; reference?: string }
+type Plan = { title: string; target_seconds: number; scenes: Scene[] }
+type Job = { id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
+type State = { registry: Registry; job: Job | null }
+async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { 'x-gool-studio': 'director' }
+  if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? 'application/octet-stream' : 'application/json'
+  const res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body) })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(typeof data.detail === 'string' ? data.detail : `Ошибка HTTP ${res.status}`)
+  }
+  return res.json()
+}
+
+const btn = 'rounded-lg px-4 py-2 bg-bg-muted hover:bg-bg-surface border border-border-subtle disabled:opacity-40'
+const mainBtn = 'rounded-lg px-5 py-2 bg-accent text-white font-semibold disabled:opacity-40'
+export default function Director() {
+  const [state, setState] = useState<State | null>(null)
+  const [message, setMessage] = useState('')
+  const [seconds, setSeconds] = useState(30)
+  const [automatic, setAutomatic] = useState(false)
+  const [transcript, setTranscript] = useState('')
+  const [voice, setVoice] = useState<File | null>(null)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const job = state?.job
+  const active = job?.status === 'planning' || job?.status === 'rendering'
+  const busy = pending || active
+  const registry = state?.registry
+  const ready = !!registry?.studio_ready && !!registry.characters.sergey?.voice_ready && !!registry.characters.valera?.voice_ready
+  useEffect(() => {
+    let alive = true
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      try {
+        const data = await request<State>('/status')
+        if (alive) setState(data)
+      } catch (e) {
+        if (alive) setError(String(e))
+      } finally {
+        if (alive) timer = setTimeout(poll, 2000)
+      }
+    }
+    void poll()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [])
+  async function act(fn: () => Promise<unknown>) {
+    setPending(true); setError('')
+    try {
+      await fn()
+      setState(await request<State>('/status'))
+    } catch (e) { setError(String(e)) }
+    finally { setPending(false) }
+  }
+  const send = (revision: boolean) => act(async () => {
+    await request<Job>('/chat', 'POST', { message, seconds, render: automatic, previous: revision ? job?.id : undefined })
+    setMessage('')
+  })
+  const upload = (key: string, file?: File) => {
+    if (file) void act(() => request('/reference/' + key, 'POST', file))
+  }
+  return (
+    <div className="h-full overflow-y-auto p-5 md:p-8 bg-bg-base text-text-primary">
+      <div className="max-w-6xl mx-auto">
+        <header className="mb-6">
+          <div className="text-xs text-text-muted uppercase tracking-widest">GOOL AI STUDIO · локальный режим</div>
+          <h1 className="text-3xl font-semibold mt-2">ИИ-режиссёр</h1>
+          <p className="text-text-secondary mt-2">Сергей и Валера · опиши выпуск, а студия подготовит сценарий, озвучку и анимацию.</p>
+        </header>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
+          <section className="rounded-2xl bg-bg-surface border border-border-subtle p-5 flex flex-col gap-5 min-w-0">
+            {!job && <div className="py-6">
+              <h2 className="text-xl font-medium">Какой выпуск снимаем?</h2>
+              <p className="mt-2 text-sm text-text-secondary">Например: Сергей подходит к ёлке, Валера запутался в гирлянде. Весёлый новогодний выпуск на русском языке.</p>
+              <button className={btn + ' mt-4'} onClick={() => setMessage('Создай новогодний выпуск с Сергеем и маленькой пандой Валерой. Сергей ведёт шоу, Валера шутит. Они ходят по студии, взаимодействуют с ёлкой и подарками.')} disabled={busy}>Новогодний выпуск</button>
+            </div>}
+            {job && <>
+              <div className="self-end max-w-[90%] bg-bg-muted rounded-2xl px-4 py-3 whitespace-pre-wrap text-sm">{job.message}</div>
+              <div className="rounded-xl border border-border-subtle p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold">Режиссёр · {job.status === 'planned' ? 'План готов' : job.status === 'done' ? 'Выпуск готов' : job.status === 'error' ? 'Ошибка' : job.stage}</span>
+                  <span className="text-sm tabular-nums">{job.progress}%</span>
+                </div>
+                <div className="mt-3 h-2 rounded-full bg-bg-muted overflow-hidden"><div className="h-full bg-accent transition-all" style={{ width: job.progress + '%' }} /></div>
+                {job.error && <p className="text-error text-sm mt-3 whitespace-pre-wrap">{job.error}</p>}
+                {!!job.log.length && <details className="mt-3 text-xs text-text-secondary" open={active}>
+                  <summary className="cursor-pointer">Ход работы</summary>
+                  <div className="max-h-40 overflow-auto mt-2 whitespace-pre-wrap">{job.log.slice(-12).join('\n')}</div>
+                </details>}
+              </div>
+              {job.plan && <div>
+                <h2 className="font-semibold text-lg">{job.plan.title}</h2>
+                <p className="text-sm text-text-muted mb-3">Цель: {job.plan.target_seconds} сек. · {job.plan.scenes.length} сцен</p>
+                <div className="space-y-2">
+                  {job.plan.scenes.map((scene, i) => <details key={i} className="rounded-lg bg-bg-base p-3 border border-border-subtle">
+                    <summary className="cursor-pointer text-sm"><strong>{i + 1}. {scene.speaker === 'sergey' ? 'Сергей' : 'Валера'}</strong> — {scene.text}</summary>
+                    <div className="mt-2 text-xs text-text-secondary space-y-1">
+                      <p>Кадр: {scene.frame}</p><p>Движение: {scene.action}</p><p>Камера: {scene.camera}</p>
+                    </div>
+                  </details>)}
+                </div>
+                {!active && job.status !== 'done' && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{job.status === 'error' ? 'Повторить рендер' : 'Создать видео по плану'}</button>}
+              </div>}
+              {job.status === 'done' && <div>
+                <video className="w-full rounded-xl bg-black" controls src={BASE + '/jobs/' + job.id + '/video'} />
+                <a className="inline-block text-accent mt-2 text-sm" download href={BASE + '/jobs/' + job.id + '/video'}>Сохранить MP4</a>
+              </div>}
+            </>}
+            <form className="mt-auto border-t border-border-subtle pt-4" onSubmit={e => { e.preventDefault(); void send(false) }}>
+              <textarea className="w-full rounded-xl bg-bg-base border border-border-subtle p-3 resize-y min-h-[110px] focus:outline-none focus:border-accent" value={message} onChange={e => setMessage(e.target.value)} maxLength={6000} disabled={busy} placeholder="Напиши тему, готовый текст или изменения к предыдущему плану…" />
+              <div className="flex items-center gap-3 flex-wrap mt-3 text-sm">
+                <label>Длительность <select className="bg-bg-muted rounded p-2" value={seconds} onChange={e => setSeconds(Number(e.target.value))} disabled={busy}>{[5, 10, 15, 20, 30, 45, 60].map(s => <option key={s} value={s}>{s} сек.</option>)}</select></label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy || !ready} /> Сразу рендерить</label>
+                <button className={mainBtn} type="submit" disabled={busy || !message.trim() || (automatic && !ready)}>{automatic ? 'Создать выпуск' : 'Новый план'}</button>
+                {job?.plan && <button className={btn} type="button" disabled={busy || !message.trim() || (automatic && !ready)} onClick={() => void send(true)}>Уточнить план</button>}
+              </div>
+              {error && <p className="text-error mt-3 text-sm">{error}</p>}
+            </form>
+          </section>
+          <aside className="space-y-4">
+            <section className="rounded-2xl border border-border-subtle bg-bg-surface p-4">
+              <h2 className="font-semibold mb-3">Постоянные персонажи</h2>
+              {(['sergey','valera'] as const).map(key => <div key={key} className="border-b border-border-subtle py-3 last:border-0">
+                <div className="flex items-center justify-between"><strong>{key === 'sergey' ? 'Сергей' : 'Валера'}</strong><span className="text-xs text-text-muted">{registry?.characters[key]?.voice_ready ? 'Голос готов' : 'Нет голоса'}</span></div>
+                <p className="text-xs text-text-secondary mt-1">{key === 'sergey' ? 'Используется сохранённый голос ведущего.' : 'Маленькая чёрно-белая панда.'}</p>
+                <label className={btn + ' block mt-2 text-xs cursor-pointer'}>{registry?.characters[key]?.image_ready ? 'Заменить референс' : 'Добавить референс'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={busy} onChange={e => { upload(key, e.target.files?.[0]); e.target.value = '' }} /></label>
+              </div>)}
+              <div className="mt-3">
+                <label className="text-xs text-text-secondary">Отдельный образец голоса Валеры (PCM WAV)</label>
+                <input className="text-xs w-full mt-2" type="file" accept=".wav,audio/wav" disabled={busy} onChange={e => setVoice(e.target.files?.[0] ?? null)} />
+                <textarea className="w-full rounded bg-bg-base border border-border-subtle text-xs p-2 mt-2" value={transcript} onChange={e => setTranscript(e.target.value)} placeholder="Точный текст записи" disabled={busy} />
+                <button className={btn + ' mt-2 text-xs'} disabled={busy || !voice || !transcript.trim()} onClick={() => { if (voice) void act(() => request('/valera-voice?transcript=' + encodeURIComponent(transcript), 'POST', voice)) }}>Сохранить голос Валеры</button>
+                <p className="text-xs text-text-muted mt-2">Голос Сергея можно изменить в прежнем разделе «Мультсериалы».</p>
+              </div>
+            </section>
+            <section className="rounded-2xl border border-border-subtle bg-bg-surface p-4">
+              <h2 className="font-semibold">Студия</h2>
+              <p className="text-sm text-text-secondary mt-2">Утверждённый общий кадр обоих героев. Используется для сохранения внешности и окружения.</p>
+              <label className={btn + ' block mt-3 text-xs cursor-pointer'}>{registry?.studio_ready ? 'Общий кадр сохранён · заменить' : 'Загрузить общий кадр'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={busy} onChange={e => { upload('studio', e.target.files?.[0]); e.target.value = '' }} /></label>
+              {!ready && <p className="mt-3 text-xs text-warning">Для рендера нужны общий кадр и оба голоса.</p>}
+            </section>
+            <section className="rounded-2xl border border-border-subtle bg-bg-surface p-4 text-xs text-text-muted">
+              <strong className="text-text-primary">RTX 4060 · 8 ГБ</strong>
+              <p className="mt-2">Gemma → Qwen → FLUX → LTX → FFmpeg. Только локальные модели, по очереди. Без автоматического скачивания.</p>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </div>
+  )
+}
