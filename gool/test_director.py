@@ -175,20 +175,57 @@ class DirectorTests(unittest.TestCase):
                     self.fail("job stuck")
                 planned = wait(response.json()["id"])
                 self.assertEqual(planned["status"], "planned")
+                # A stale UI asking for storyboard still gets a usable plan on
+                # a clean machine, even without any voice or FLUX models.
+                with patch.object(d, "storyboard") as storyboard:
+                    response = client.post("/director/chat", headers=headers, json={"message": "Тема", "seconds": 10, "storyboard": True})
+                    fallback = wait(response.json()["id"])
+                    self.assertEqual(fallback["status"], "planned")
+                    self.assertNotIn("frames", fallback)
+                    storyboard.assert_not_called()
                 def auto_board(root, plan, out, indices, update, publish, redraw):
                     self.assertEqual(indices, [1, 2])
                     for i in indices:
                         (out / f"board-{i:02}.png").write_bytes(png("blue"))
                         publish(i)
-                with patch.object(d, "storyboard", side_effect=auto_board):
+                d.save_image(root, "studio", png("green"))
+                with (patch.object(d, "board_mode", return_value="Schnell"),
+                      patch.object(d, "storyboard", side_effect=auto_board)):
+                    response = client.post("/director/chat", headers=headers, json={"message": "Сценарий", "seconds": 10, "storyboard": True})
+                    board_only = wait(response.json()["id"])
+                    self.assertEqual(board_only["status"], "planned")
+                    self.assertEqual(board_only["frames"], [board_only["id"]] * 2)
+                # Reach the real missing-LTX-template check on disk, without
+                # model traffic or actual weight files.
+                for key in ("sergey", "valera"):
+                    wav, transcript = d.voice_paths(root, key)
+                    wav.parent.mkdir(parents=True, exist_ok=True)
+                    wav.write_bytes(b"synthetic ready marker")
+                    transcript.write_text("Test", encoding="utf-8")
+                comfy = root / "app/runtime/comfyui"
+                for path in (comfy / "main.py", *(comfy / "models" / name for _, name in d.FILES)):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+                with patch.object(d, "storyboard") as storyboard:
                     response = client.post("/director/chat", headers=headers, json={"message": "Сценарий", "seconds": 10, "render": True})
-                    auto = wait(response.json()["id"])
-                    self.assertEqual(auto["frames"], [auto["id"]] * 2)
-                    self.assertTrue(all(f.exists() for f in d.render.call_args.kwargs["frames"]))
+                    missing = wait(response.json()["id"])
+                    self.assertEqual(missing["status"], "error")
+                    self.assertIn("LTX-presenter-api.json", missing["error"])
+                    self.assertIsNotNone(missing["plan"])
+                    storyboard.assert_not_called()
+                with patch.object(d, "preflight") as preflight:
+                    def ordered_board(*args):
+                        preflight.assert_called_once()
+                        return auto_board(*args)
+                    with patch.object(d, "storyboard", side_effect=ordered_board):
+                        response = client.post("/director/chat", headers=headers, json={"message": "Сценарий", "seconds": 10, "render": True})
+                        auto = wait(response.json()["id"])
+                        self.assertEqual(auto["frames"], [auto["id"]] * 2)
+                        self.assertTrue(all(f.exists() for f in d.render.call_args.kwargs["frames"]))
                 response = client.post("/director/jobs/" + planned["id"] + "/render", headers=headers)
                 failed = wait(response.json()["id"])
                 self.assertEqual(failed["status"], "error")
-                self.assertIn("FLUX", failed["error"])
+                self.assertIn("LTX-presenter-api.json", failed["error"])
                 self.assertIn("test model missing", auto["error"])
                 self.assertEqual(client.get("/director/jobs/" + failed["id"] + "/video").status_code, 404)
                 self.assertEqual(wait(planned["id"])["status"], "planned")

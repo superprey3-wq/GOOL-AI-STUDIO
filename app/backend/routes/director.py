@@ -175,7 +175,8 @@ def chat(request: Request, payload: dict = Body(...)):
             write(data)
         if payload.get("render") is True:
             produce(data, update)
-        elif payload.get("storyboard") is True:
+        elif (payload.get("storyboard") is True and engine.board_mode(ROOT)
+              and engine.registry(ROOT)["studio_ready"]):
             build_board(data, list(range(1, len(result["scenes"]) + 1)), update)
         else:
             with studio.lock:
@@ -209,6 +210,8 @@ def produce(data, update):
     count = len(data["plan"]["scenes"])
     fresh = "frames" not in data
     if fresh:
+        update("preflight", 2, "Проверяю локальную озвучку и анимацию до генерации кадров")
+        engine.preflight(ROOT, data["plan"])
         build_board(data, list(range(1, count + 1)),
                     lambda stage, pct, msg: update(stage, round(pct * .4), msg), finish=False)
     if len(data["frames"]) != count or not all(data["frames"]):

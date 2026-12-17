@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 
 const BASE = 'http://localhost:7860/director'
+const NEW_YEAR_TRIAL = [
+  'Две сцены для новогодних «Звёзд с Сергеем». Сохрани внешность обоих. Без титров и музыки.',
+  '1. Общий план: Сергей со звездой в руке делает два шага к ёлке и говорит: «Валера, достанешь до верхушки?» Валера молчит.',
+  '2. Камера ниже и ближе к маленькой чёрно-белой панде. Валера подтягивает табурет к ёлке: «С табуретом достану!» Сергей молчит.',
+].join('\n')
 type Character = { name: string; description: string; image_ready: boolean; voice_ready: boolean }
 type Registry = { characters: Record<string, Character>; studio_ready: boolean }
 type Scene = { speaker: string; text: string; frame: string; action: string; camera: string; reference?: string }
@@ -24,7 +29,7 @@ export default function Director() {
   const [state, setState] = useState<State | null>(null)
   const [message, setMessage] = useState('')
   const [seconds, setSeconds] = useState(30)
-  const [automatic, setAutomatic] = useState(true)
+  const [automatic, setAutomatic] = useState(false)
   const [transcript, setTranscript] = useState('')
   const [voice, setVoice] = useState<File | null>(null)
   const [error, setError] = useState('')
@@ -35,6 +40,10 @@ export default function Director() {
   const busy = pending || active
   const registry = state?.registry
   const ready = !!registry?.studio_ready && !!registry.characters.sergey?.voice_ready && !!registry.characters.valera?.voice_ready
+  const canAutoBoard = !!state?.board_mode && !!registry?.studio_ready
+  const canAutoRender = ready && canAutoBoard
+  const maySend = !busy && !!message.trim() && (!automatic || canAutoRender)
+
   const missing = registry ? [
     !registry.studio_ready && 'общий кадр студии',
     !registry.characters.sergey.voice_ready && 'голос Сергея',
@@ -66,10 +75,13 @@ export default function Director() {
   }
   const board = (index: number, redraw = false, missing = false, frame?: string) => act(() =>
     request('/jobs/' + job?.id + '/board?index=' + index + '&redraw=' + redraw + '&missing=' + missing, 'POST', frame === undefined ? undefined : { frame }))
-  const send = (revision: boolean) => act(async () => {
-    await request<Job>('/chat', 'POST', { message, seconds, render: automatic, storyboard: !automatic, previous: revision ? job?.id : undefined })
-    setMessage('')
-  })
+  async function send(revision: boolean) {
+    if (!maySend) return
+    await act(async () => {
+      await request<Job>('/chat', 'POST', { message, seconds, render: automatic, storyboard: !automatic && canAutoBoard, previous: revision ? job?.id : undefined })
+      setMessage('')
+    })
+  }
   const upload = (key: string, file?: File) => {
     if (file) void act(() => request('/reference/' + key, 'POST', file))
   }
@@ -79,14 +91,14 @@ export default function Director() {
         <header className="mb-6">
           <div className="text-xs text-text-muted uppercase tracking-widest">GOOL AI STUDIO · локальный режим</div>
           <h1 className="text-3xl font-semibold mt-2">ИИ-режиссёр</h1>
-          <p className="text-text-secondary mt-2">Вставь сценарий. Режиссёр спланирует сцены, нарисует кадры, озвучит героев и соберёт видео. Сними галочку «Автоматически до MP4», чтобы остановиться на раскадровке.</p>
+          <p className="text-text-secondary mt-2">Вставь сценарий. Режиссёр спланирует сцены, нарисует кадры, озвучит героев и соберёт видео. Начни с плана. Если FLUX и общий кадр готовы, студия также нарисует раскадровку. Голоса нужны только для видео.</p>
         </header>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
           <section className="rounded-2xl bg-bg-surface border border-border-subtle p-5 flex flex-col gap-5 min-w-0">
             {!job && <div className="py-6">
               <h2 className="text-xl font-medium">Какой выпуск снимаем?</h2>
               <p className="mt-2 text-sm text-text-secondary">Например: Сергей подходит к ёлке, Валера запутался в гирлянде. Весёлый новогодний выпуск на русском языке.</p>
-              <button className={btn + ' mt-4'} onClick={() => setMessage('Создай новогодний выпуск с Сергеем и маленькой пандой Валерой. Сергей ведёт шоу, Валера шутит. Они ходят по студии, взаимодействуют с ёлкой и подарками.')} disabled={busy}>Новогодний выпуск</button>
+              <button className={btn + ' mt-4'} onClick={() => { setMessage(NEW_YEAR_TRIAL); setSeconds(10); setAutomatic(false) }} disabled={busy}>Новогодний тест · 10 сек.</button>
             </div>}
             {job && <>
               <div className="self-end max-w-[90%] bg-bg-muted rounded-2xl px-4 py-3 whitespace-pre-wrap text-sm">{job.message}</div>
@@ -162,7 +174,7 @@ export default function Director() {
                   <button className={mainBtn + ' mt-2'} disabled={busy} onClick={() => void act(() => request('/jobs/' + job.id + '/repair', 'POST'))}>Исправить план</button>
                 </div>}
                 {missing && <p className="mt-3 text-warning text-sm">Для видео добавь справа — {missing}.</p>}
-                {!active && !job.invalid_plan && job.status !== 'done' && (!job.frames || complete) && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{complete ? 'Создать видео по раскадровке' : 'Нарисовать сцены и создать видео'}</button>}
+                {!active && !job.invalid_plan && job.status !== 'done' && (complete || (!job.frames && canAutoBoard)) && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{complete ? 'Создать видео по раскадровке' : 'Нарисовать сцены и создать видео'}</button>}
               </div>}
               {job.status === 'done' && <div>
                 <video className="w-full rounded-xl bg-black" controls src={BASE + '/jobs/' + job.id + '/video'} />
@@ -173,10 +185,13 @@ export default function Director() {
               <textarea className="w-full rounded-xl bg-bg-base border border-border-subtle p-3 resize-y min-h-[110px] focus:outline-none focus:border-accent" value={message} onChange={e => setMessage(e.target.value)} maxLength={6000} disabled={busy} placeholder="Напиши тему, готовый текст или изменения к предыдущему плану…" />
               <div className="flex items-center gap-3 flex-wrap mt-3 text-sm">
                 <label>Длительность <select className="bg-bg-muted rounded p-2" value={seconds} onChange={e => setSeconds(Number(e.target.value))} disabled={busy}>{[5, 10, 15, 20, 30, 45, 60].map(s => <option key={s} value={s}>{s} сек.</option>)}</select></label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy || !ready} /> Автоматически до MP4</label>
-                <button className={mainBtn} type="submit" disabled={busy || !message.trim() || (automatic && !ready)}>{automatic ? 'Создать выпуск' : 'План и раскадровка'}</button>
-                {job?.plan && <button className={btn} type="button" disabled={busy || !message.trim() || (automatic && !ready)} onClick={() => void send(true)}>Уточнить план</button>}
+                <label className="flex items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy || (!automatic && !canAutoRender)} /> Автоматически до MP4</label>
+                <button className={mainBtn} type="submit" disabled={!maySend}>{automatic ? 'Создать выпуск' : canAutoBoard ? 'План и раскадровка' : 'Составить план'}</button>
+                {job?.plan && <button className={btn} type="button" disabled={!maySend} onClick={() => void send(true)}>Уточнить план</button>}
               </div>
+              {state && !canAutoBoard && <p className="text-xs text-text-secondary mt-2">
+                Без {state.board_mode ? 'общего кадра студии' : 'локального FLUX'} можно составить план и добавить свои кадры.
+              </p>}
               {error && <p className="text-error mt-3 text-sm">{error}</p>}
             </form>
           </section>
