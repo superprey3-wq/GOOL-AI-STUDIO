@@ -212,6 +212,25 @@ Never output paths, shell commands or model names. Output only the specified JSO
     raise ValueError("Gemma не смогла составить корректный план: " + error)
 
 
+def kontext_available(comfy):
+    models = comfy / "models"
+    return all((models / name).is_file() for name in FLUX_FILES[1:]) and any(
+        (models / folder / Path(FLUX_FILES[0]).name).is_file()
+        for folder in ("unet", "diffusion_models")
+    )
+
+
+def direct_frame(root, shot):
+    # The approved presenter references are full scene images. Use the speaker
+    # for individual action shots and the joint reference for explicit two-shots.
+    framing = (shot["frame"] + " " + shot["camera"]).lower()
+    joint = re.search(r"\b(two[- ]shot|both (?:hosts|characters)|sergey and valera|valera and sergey)\b", framing)
+    speaker = assets(root) / (shot["speaker"] + ".png")
+    if speaker.is_file() and (not joint or shot.get("reference") == shot["speaker"]):
+        return speaker
+    return assets(root) / "studio.png"
+
+
 def preflight(root, episode):
     reg = registry(root)
     if not reg["studio_ready"]:
@@ -222,7 +241,7 @@ def preflight(root, episode):
     comfy = root / "app/runtime/comfyui"
     if not (comfy / "main.py").is_file():
         raise RuntimeError("Не найдена локальная установка ComfyUI.")
-    missing = [name for name in (*FLUX_FILES, *(name for _, name in FILES))
+    missing = [name for _, name in FILES
                if not (comfy / "models" / name).is_file()]
     if missing:
         raise RuntimeError("Отсутствуют локальные веса (ничего не скачано): " + ", ".join(missing))
@@ -349,7 +368,7 @@ def ltx_graph(template, shot, image, audio, seconds, prefix):
     values = {"395": image, "398:421": audio, "398:423": float(seconds),
               "398:362": seconds, "406": prefix,
               "398:376": f"Original stylized 3D animation. {CAST[shot['speaker']]['description']} "
-                         f"Camera: {shot['camera']}. Action: {shot['action']}. "
+                         f"Scene: {shot['frame']}. Camera: {shot['camera']}. Action: {shot['action']}. "
                          f"Only {speaker} speaks Russian; match the supplied audio. Other character reacts silently. "
                          "Preserve reference identity, studio lighting and clothing. No morphing, no duplicate limbs."}
     for key, value in values.items():
@@ -367,6 +386,9 @@ def ltx_graph(template, shot, image, audio, seconds, prefix):
 def render(root, episode, out, update):
     episode = validate_plan(episode, episode["target_seconds"])
     comfy, template, voice_python, exe = preflight(root, episode)
+    use_flux = kontext_available(comfy)
+    if not use_flux:
+        update("preflight", 6, "FLUX Kontext не найден. LTX анимирует сохранённые кадры напрямую, без создания новых стартовых поз.")
     shots = episode["scenes"]
     n = len(shots)
     in_dir = comfy / "input"
@@ -422,19 +444,25 @@ def render(root, episode, out, update):
             raise RuntimeError("Реплика длиннее 10 секунд: разбей её на две сцены и повтори.")
         tick("audio", 20, f"Озвучка готова: {sum(durations):.1f} сек. (цель {episode['target_seconds']} сек.)")
         with comfy_session(comfy, out):
-            ref = stage_file(assets(root) / "studio.png", "studio.png")
-            refs = {"studio": ref}
-            for key in CAST:
-                path = assets(root) / (key + ".png")
-                if path.is_file():
-                    refs[key] = stage_file(path, key + ".png")
-            for i, shot in enumerate(shots, 1):
-                pct = 20 + round(25 * (i - 1) / n)
-                tick("flux", pct, f"FLUX Kontext: кадр {i}/{n}")
-                graph = flux_graph(root, refs.get(shot.get("reference", "studio"), ref).name, shot, 12000 + i)
-                item = submit(graph, out, f"flux-{i:02}", lambda m: tick("flux", pct, m), node="save", ext=".png")
-                shutil.copyfile(preview.output_file(comfy / "output", item), out / f"{i:02}-frame.png")
-            free(8189)
+            if use_flux:
+                ref = stage_file(assets(root) / "studio.png", "studio.png")
+                refs = {"studio": ref}
+                for key in CAST:
+                    path = assets(root) / (key + ".png")
+                    if path.is_file():
+                        refs[key] = stage_file(path, key + ".png")
+                for i, shot in enumerate(shots, 1):
+                    pct = 20 + round(25 * (i - 1) / n)
+                    tick("flux", pct, f"FLUX Kontext: кадр {i}/{n}")
+                    graph = flux_graph(root, refs.get(shot.get("reference", "studio"), ref).name, shot, 12000 + i)
+                    item = submit(graph, out, f"flux-{i:02}", lambda m: tick("flux", pct, m), node="save", ext=".png")
+                    shutil.copyfile(preview.output_file(comfy / "output", item), out / f"{i:02}-frame.png")
+                free(8189)
+            else:
+                for i, shot in enumerate(shots, 1):
+                    source = direct_frame(root, shot)
+                    tick("frames", 20 + round(24 * i / n), f"Кадр {i}/{n} для LTX — {source.name}")
+                    shutil.copyfile(source, out / f"{i:02}-frame.png")
             for i, (shot, duration) in enumerate(zip(shots, durations), 1):
                 pct = 45 + round(48 * (i - 1) / n)
                 tick("ltx", pct, f"LTX 2.5: сцена {i}/{n}, {duration:.1f} сек.")

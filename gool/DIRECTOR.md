@@ -21,7 +21,7 @@ The new default tab is **ИИ-режиссёр**. All old tabs remain available.
   locally at `D:\GOOL-STUDIO\LTX-presenter-api.json`. The graph from the old
   two-shot preview is reused; a silent I2V or UI-format workflow is rejected.
   The model choices must match the five installed 8 GB LTX files.
-- The existing FLUX Kontext weights, Qwen presenter venv/model, Ollama
+- The existing Qwen presenter venv/model, Ollama
   `gemma3:4b`, ComfyUI and FFmpeg are required. Missing components are reported
   instead of downloaded. The old optional presenter installer is now explicit:
   `start.bat --setup-presenter` (not needed for a working installation).
@@ -34,8 +34,11 @@ with **Уточнить план**, then click **Создать видео по 
 a new output directory; previous releases are left unchanged.
 
 Gemma runs on CPU and releases its model after planning. Qwen voice cloning
-runs in a separate process, once for all dialogue, then exits. FLUX Kontext
-creates distinct frames using approved references; ComfyUI frees its model
+runs in a separate process, once for all dialogue, then exits. When installed, FLUX Kontext
+creates distinct frames using approved references. Without Kontext the director
+automatically passes approved speaker images or the joint studio frame to LTX.
+This preserves the original starting pose and props and can limit motion.
+The job log identifies the selected image for each shot. In Kontext mode, ComfyUI frees its model
 cache before LTX. The director launches ComfyUI on loopback 8189 if needed,
 using dynamic VRAM and BF16 VAE; the existing guarded audio VAE dtype patch
 is applied only before starting its own server. Existing queues are never

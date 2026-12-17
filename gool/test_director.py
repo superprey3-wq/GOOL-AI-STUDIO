@@ -71,6 +71,13 @@ class DirectorTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
     def test_serial_render_with_real_ffmpeg_and_mock_models(self):
+        self.run_pipeline(True)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
+    def test_direct_ltx_without_kontext(self):
+        self.run_pipeline(False)
+
+    def run_pipeline(self, with_flux):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             comfy = root / "comfy"
@@ -82,6 +89,18 @@ class DirectorTests(unittest.TestCase):
             out = root / "outputs/director_test"
             out.mkdir(parents=True)
             episode = d.validate_plan(sample(), 10)
+            for key, color in (("sergey", "green"), ("valera", "blue")):
+                d.save_image(root, key, png(color))
+            if with_flux:
+                for name in d.FLUX_FILES:
+                    path = comfy / "models" / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            else:
+                for shot in episode["scenes"]:
+                    self.assertEqual(d.direct_frame(root, shot).name, "studio.png")
+                    shot["frame"] = "One host beside the tree"
+
             exe = shutil.which("ffmpeg")
             stages = []
             graphs = []
@@ -108,7 +127,12 @@ class DirectorTests(unittest.TestCase):
                   patch.object(d, "subprocess", SimpleNamespace(Popen=fake_popen, STDOUT=subprocess.STDOUT)),
                   patch.object(d, "submit", side_effect=fake_submit)):
                 d.render(root, episode, out, lambda *x: events.append(x))
-            self.assertEqual(stages, ["qwen", "flux", "flux", "ltx", "ltx"])
+            self.assertEqual(stages, ["qwen"] + (["flux", "flux"] if with_flux else []) + ["ltx", "ltx"])
+            if not with_flux:
+                for i, key in enumerate(("sergey", "valera"), 1):
+                    self.assertEqual((out / f"{i:02}-frame.png").read_bytes(),
+                                     (d.assets(root) / (key + ".png")).read_bytes())
+                    self.assertIn("One host beside the tree", graphs[i-1][1]["398:376"]["inputs"]["value"])
             self.assertTrue((out / "final.mp4").is_file())
             self.assertEqual(list((comfy / "input").iterdir()), [])
             self.assertEqual(events[-1][0], "edit")
@@ -184,3 +208,25 @@ class DirectorTests(unittest.TestCase):
             return {"response": json.dumps(queue.pop(0))}
         d.plan("Тема", 10, http=http)
         self.assertFalse(queue)
+
+    def test_preflight_requires_ltx_but_not_flux(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            comfy = root / "app/runtime/comfyui"
+            comfy.mkdir(parents=True)
+            (comfy / "main.py").touch()
+            d.save_image(root, "studio", png("red"))
+            for key in d.CAST:
+                audio, text = d.voice_paths(root, key)
+                audio.parent.mkdir(parents=True, exist_ok=True)
+                wav(audio)
+                text.write_text("test")
+            episode = d.validate_plan(sample(), 10)
+            with self.assertRaisesRegex(RuntimeError, "ltx-2.5"):
+                d.preflight(root, episode)
+            for _, name in d.FILES:
+                path = comfy / "models" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            with self.assertRaisesRegex(RuntimeError, "LTX-presenter-api.json"):
+                d.preflight(root, episode)
