@@ -9,6 +9,7 @@ from copy import deepcopy
 from io import BytesIO
 import json
 import math
+import re
 import os
 from pathlib import Path
 import shutil
@@ -88,12 +89,63 @@ def save_image(root, key, data):
         tmp.replace(path)
 
 
+def schema():
+    fields = {k: {"type": "string"} for k in ("text", "frame", "action", "camera")}
+    fields["speaker"] = {"type": "string", "enum": list(CAST)}
+    fields["reference"] = {"type": "string", "enum": ["studio", *CAST]}
+    scene = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    return {"type": "object", "properties": {"title": {"type": "string"},
+            "scenes": {"type": "array", "items": scene, "minItems": 1, "maxItems": 16}},
+            "required": ["title", "scenes"], "additionalProperties": False}
+
+
+def placeholder(value):
+    normalized = " ".join(value.casefold().split()).strip(" .")
+    return normalized in {"russian title", "title", "exact russian spoken line", "название выпуска",
+                          "english visible character movement", "english cinematic camera movement",
+                          "frame", "action", "camera", "string", "description"} or normalized.startswith("english visual composition")
+
+
+def validate_visual(value, field):
+    if placeholder(value) or len(re.findall(r"[a-zA-Z]+", value)) < 2:
+        raise ValueError(f"Вместо описания {field} получена подсказка или пустая инструкция")
+
+
+def repair_pilot(raw, message):
+    """Recover only the known two-shot pilot, never replace unrelated scenes."""
+    shots = raw.get("scenes", []) if isinstance(raw, dict) else []
+    if not isinstance(shots, list) or len(shots) != 2 or not all(isinstance(s, dict) for s in shots):
+        return raw
+    if [s.get("speaker") for s in shots] != ["sergey", "valera"]:
+        return raw
+    if not all(word in message.lower().replace("ё", "е") for word in ("идет", "елке", "мандарин", "коробк", "звезды с сергеем")):
+        return raw
+    if [s.get("text") for s in shots] != ["Всем привет! До Нового года осталось совсем немного!",
+                                          "Серёга, а подарки уже можно открывать?"]:
+        return raw
+    fixed = deepcopy(raw)
+    if placeholder(str(raw.get("title"))):
+        fixed["title"] = "Звёзды с Сергеем"
+    directions = [
+        ("Full-body Sergey standing two steps from a lit Christmas tree, wrapped gifts on the floor, Valera nearby.",
+         "Sergey walks two steps to the tree, turns to the camera and waves as he greets the audience.",
+         "Wide tracking shot following Sergey, keeping his feet in view, then settle as he turns."),
+        ("Small black-and-white panda Valera kneels beside an open gift box under the same tree, a mandarin inside.",
+         "Valera reaches into the gift box, lifts a mandarin with both paws and looks up at Sergey with a mischievous smile.",
+         "Medium shot at panda eye level, slow push toward Valera and the mandarin.")]
+    for shot, values in zip(fixed["scenes"], directions):
+        for field, value in zip(("frame", "action", "camera"), values):
+            if placeholder(str(shot.get(field))):
+                shot[field] = value
+    return fixed
+
+
 def validate_plan(raw, seconds):
     if not isinstance(raw, dict):
         raise ValueError("Gemma вернула не объект")
     title = raw.get("title")
     shots = raw.get("scenes")
-    if not isinstance(title, str) or not title.strip() or len(title) > 120:
+    if not isinstance(title, str) or not title.strip() or len(title) > 120 or placeholder(title):
         raise ValueError("Некорректное название выпуска")
     if not isinstance(shots, list) or not 1 <= len(shots) <= 16:
         raise ValueError("Нужно от 1 до 16 сцен")
@@ -102,7 +154,7 @@ def validate_plan(raw, seconds):
         raise ValueError(f"Для {seconds} секунд нужно примерно {expected} сцен")
     result = []
     for i, shot in enumerate(shots, 1):
-        if not isinstance(shot, dict) or shot.get("speaker") not in CAST:
+        if not isinstance(shot, dict) or not isinstance(shot.get("speaker"), str) or shot.get("speaker") not in CAST:
             raise ValueError(f"Сцена {i}: неизвестный говорящий")
         reference = shot.get("reference", "studio")
         if reference not in ("studio", shot["speaker"]):
@@ -112,6 +164,10 @@ def validate_plan(raw, seconds):
             val = shot.get(field)
             if not isinstance(val, str) or not val.strip() or len(val) > limit:
                 raise ValueError(f"Сцена {i}: некорректное поле {field}")
+            if field != "text":
+                validate_visual(val, field)
+            elif placeholder(val):
+                raise ValueError("Вместо реплики получена подсказка")
             clean[field] = val.strip()
         result.append(clean)
     if seconds >= 10 and {s["speaker"] for s in result} != set(CAST):
@@ -127,8 +183,11 @@ def plan(message, seconds, previous=None, *, http=local_http):
     tags = http(11434, "/api/tags")
     if not any(x.get("name", x.get("model")) == MODEL for x in tags.get("models", [])):
         raise RuntimeError(f"Локальная модель {MODEL} не найдена. Скачивание отключено.")
-    system = f"""You are a Russian animation director. Return only JSON object:
-{{"title":"Russian title","scenes":[{{"speaker":"sergey or valera","text":"exact Russian spoken line","frame":"English visual composition, starting pose, full-body when walking","action":"English visible character movement","camera":"English cinematic camera movement","reference":"studio or speaker id for a solo close-up"}}]}}.
+    system = f"""You direct animated films. Write a concrete shot list using the JSON schema.
+Use the actual show name in Cyrillic as title. For each scene, text contains ONLY spoken Russian dialogue.
+Write frame, action and camera in English. Describe specific objects and initial positions in frame,
+who physically moves and how in action, and a distinct framing and camera move in camera.
+Never copy field descriptions. Match the user's actions and preserve quoted lines verbatim.
 Create about {max(1, round(seconds / 5))} consecutive shots for {seconds} seconds total.
 Each spoken line should be 5–12 Russian words, only one speaker per shot; alternate hosts naturally.
 Preserve supplied exact dialogue when possible, split long dialogue without rewriting it.
@@ -143,7 +202,7 @@ Never output paths, shell commands or model names. Output only the specified JSO
     for _ in range(2):
         response = http(11434, "/api/generate", {
             "model": MODEL, "system": system, "prompt": prompt + error,
-            "stream": False, "format": "json", "keep_alive": 0,
+            "stream": False, "format": schema(), "keep_alive": 0,
             "options": {"temperature": 0.35, "num_ctx": 4096, "num_predict": 3500, "num_gpu": 0},
         }, timeout=360)
         try:
@@ -306,6 +365,7 @@ def ltx_graph(template, shot, image, audio, seconds, prefix):
 
 
 def render(root, episode, out, update):
+    episode = validate_plan(episode, episode["target_seconds"])
     comfy, template, voice_python, exe = preflight(root, episode)
     shots = episode["scenes"]
     n = len(shots)

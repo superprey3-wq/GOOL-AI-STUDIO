@@ -5,7 +5,7 @@ type Character = { name: string; description: string; image_ready: boolean; voic
 type Registry = { characters: Record<string, Character>; studio_ready: boolean }
 type Scene = { speaker: string; text: string; frame: string; action: string; camera: string; reference?: string }
 type Plan = { title: string; target_seconds: number; scenes: Scene[] }
-type Job = { id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
+type Job = { invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
 type State = { registry: Registry; job: Job | null }
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-gool-studio': 'director' }
@@ -34,6 +34,11 @@ export default function Director() {
   const busy = pending || active
   const registry = state?.registry
   const ready = !!registry?.studio_ready && !!registry.characters.sergey?.voice_ready && !!registry.characters.valera?.voice_ready
+  const missing = registry ? [
+    !registry.studio_ready && 'общий кадр студии',
+    !registry.characters.sergey.voice_ready && 'голос Сергея',
+    !registry.characters.valera.voice_ready && 'голос Валеры и точная расшифровка записи',
+  ].filter(Boolean).join(', ') : ''
   useEffect(() => {
     let alive = true
     let timer: ReturnType<typeof setTimeout>
@@ -84,7 +89,7 @@ export default function Director() {
               <div className="self-end max-w-[90%] bg-bg-muted rounded-2xl px-4 py-3 whitespace-pre-wrap text-sm">{job.message}</div>
               <div className="rounded-xl border border-border-subtle p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold">Режиссёр · {job.status === 'planned' ? 'План готов' : job.status === 'done' ? 'Выпуск готов' : job.status === 'error' ? 'Ошибка' : job.stage}</span>
+                  <span className="font-semibold">Режиссёр · {job.invalid_plan ? 'Нужна правка сцен' : job.status === 'planned' ? 'План готов' : job.status === 'done' ? 'Выпуск готов' : job.status === 'error' ? 'Ошибка' : job.stage}</span>
                   <span className="text-sm tabular-nums">{job.progress}%</span>
                 </div>
                 <div className="mt-3 h-2 rounded-full bg-bg-muted overflow-hidden"><div className="h-full bg-accent transition-all" style={{ width: job.progress + '%' }} /></div>
@@ -105,7 +110,12 @@ export default function Director() {
                     </div>
                   </details>)}
                 </div>
-                {!active && job.status !== 'done' && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{job.status === 'error' ? 'Повторить рендер' : 'Создать видео по плану'}</button>}
+                {job.invalid_plan && <div className="mt-4">
+                  <p className="text-warning text-sm">Вместо описаний сцен остались подсказки. Исправление сохранит исходный запрос.</p>
+                  <button className={mainBtn + ' mt-2'} disabled={busy} onClick={() => void act(() => request('/jobs/' + job.id + '/repair', 'POST'))}>Исправить план</button>
+                </div>}
+                {missing && <p className="mt-3 text-warning text-sm">Для видео добавь справа — {missing}.</p>}
+                {!active && !job.invalid_plan && job.status !== 'done' && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{job.status === 'error' ? 'Повторить рендер' : 'Создать видео по плану'}</button>}
               </div>}
               {job.status === 'done' && <div>
                 <video className="w-full rounded-xl bg-black" controls src={BASE + '/jobs/' + job.id + '/video'} />

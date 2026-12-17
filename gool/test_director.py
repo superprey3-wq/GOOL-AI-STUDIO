@@ -150,3 +150,37 @@ class DirectorTests(unittest.TestCase):
                 self.assertIn("test model missing", failed["error"])
                 self.assertEqual(client.get("/director/jobs/" + failed["id"] + "/video").status_code, 404)
                 self.assertEqual(wait(planned["id"])["status"], "planned")
+
+    def test_screenshot_recovery_without_rewriting_other_plans(self):
+        raw = sample()
+        raw["title"] = "Russian title"
+        message = "Звёзды с Сергеем. Сергей идёт к ёлке. Валера достаёт из коробки мандарин."
+        for shot, line in zip(raw["scenes"], ("Всем привет! До Нового года осталось совсем немного!",
+                                             "Серёга, а подарки уже можно открывать?")):
+            shot.update(text=line, frame="English visual composition, starting pose, full-body when walking",
+                        action="English visible character movement", camera="English cinematic camera movement")
+        with self.assertRaises(ValueError):
+            d.validate_plan(raw, 10)
+        fixed = d.validate_plan(d.repair_pilot(raw, message), 10)
+        self.assertIn("walks", fixed["scenes"][0]["action"])
+        self.assertIn("mandarin", fixed["scenes"][1]["action"])
+        self.assertEqual(fixed["scenes"][1]["text"], raw["scenes"][1]["text"])
+        self.assertEqual(d.repair_pilot(raw, "Другой выпуск"), raw)
+        for key in ("frame", "action", "camera"):
+            bad = sample()
+            bad["scenes"][0][key] = raw["scenes"][0][key]
+            with self.assertRaises(ValueError):
+                d.validate_plan(bad, 10)
+
+    def test_retry_schema(self):
+        bad = sample()
+        bad["scenes"][0]["camera"] = "English cinematic camera movement"
+        queue = [bad, sample()]
+        def http(port, path, body=None, timeout=30):
+            if path == "/api/tags":
+                return {"models": [{"name": d.MODEL}]}
+            self.assertEqual(body["format"]["type"], "object")
+            self.assertNotIn("English cinematic camera movement", body["system"])
+            return {"response": json.dumps(queue.pop(0))}
+        d.plan("Тема", 10, http=http)
+        self.assertFalse(queue)

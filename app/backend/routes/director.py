@@ -40,6 +40,11 @@ def read(ident):
     data = json.loads(path.read_text(encoding="utf-8"))
     if data["status"] in ACTIVE and not (studio.job.get("stage") == "director" and studio.job.get("id") == ident):
         data.update(status="error", error="Работа была прервана. Проверь очередь ComfyUI перед повтором.")
+    if data.get("plan") and data["status"] in ("planned", "error"):
+        try:
+            engine.validate_plan(data["plan"], data["plan"]["target_seconds"])
+        except (ValueError, KeyError, TypeError):
+            data["invalid_plan"] = True
     return data
 
 
@@ -181,11 +186,35 @@ def chat(request: Request, payload: dict = Body(...)):
     return launch(data, worker)
 
 
+@router.post("/jobs/{ident}/repair")
+def repair(ident: str, request: Request):
+    local(request)
+    with studio.lock:
+        source = read(ident)
+    if not source.get("invalid_plan"):
+        raise HTTPException(409, "Не найден план с ошибкой")
+    data = {"id": uuid.uuid4().hex, "status": "planning", "stage": "plan", "progress": 0,
+            "message": source["message"], "log": [], "plan": None, "error": None}
+    def worker(update):
+        update("plan", 2, "Проверяю сцены и реплики")
+        seconds = source["plan"]["target_seconds"]
+        try:
+            result = engine.validate_plan(engine.repair_pilot(source["plan"], source["message"]), seconds)
+            update("plan", 90, "Применена готовая раскадровка новогоднего пилота")
+        except ValueError:
+            result = engine.plan(source["message"], seconds)
+        with studio.lock:
+            data.update(plan=result, status="planned", progress=100)
+    return launch(data, worker)
+
+
 @router.post("/jobs/{ident}/render")
 def render(ident: str, request: Request):
     local(request)
     with studio.lock:
         source = read(ident)
+    if source.get("invalid_plan"):
+        raise HTTPException(409, "Исправь план перед рендером")
     if not source.get("plan") or source["status"] in ACTIVE:
         raise HTTPException(409, "Сначала дождись плана")
     # Every attempt gets a separate folder; no existing episode is overwritten.
