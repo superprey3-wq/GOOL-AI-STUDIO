@@ -19,7 +19,7 @@ ROOT = engine.ROOT
 router = APIRouter(prefix="/director")
 ID = re.compile(r"[a-f0-9]{32}")
 ORIGINS = {None, "http://localhost:5173", "http://127.0.0.1:5173", "null"}
-ACTIVE = {"planning", "rendering"}
+ACTIVE = {"planning", "rendering", "boarding"}
 
 
 def local(request):
@@ -110,7 +110,7 @@ def launch(data, worker):
 def status(request: Request):
     local(request)
     with studio.lock:
-        return {"registry": engine.registry(ROOT), "job": latest()}
+        return {"board_mode": engine.board_mode(ROOT), "registry": engine.registry(ROOT), "job": latest()}
 
 
 @router.get("/jobs/{ident}")
@@ -174,12 +174,9 @@ def chat(request: Request, payload: dict = Body(...)):
             data["plan"] = result
             write(data)
         if payload.get("render") is True:
-            with studio.lock:
-                data["status"] = "rendering"
-                write(data)
-            engine.render(ROOT, result, folder(data["id"]), update)
-            with studio.lock:
-                data.update(status="done", progress=100, stage="done")
+            produce(data, update)
+        elif payload.get("storyboard") is True:
+            build_board(data, list(range(1, len(result["scenes"]) + 1)), update)
         else:
             with studio.lock:
                 data.update(status="planned", progress=100, stage="plan")
@@ -208,6 +205,89 @@ def repair(ident: str, request: Request):
     return launch(data, worker)
 
 
+def produce(data, update):
+    count = len(data["plan"]["scenes"])
+    fresh = "frames" not in data
+    if fresh:
+        build_board(data, list(range(1, count + 1)),
+                    lambda stage, pct, msg: update(stage, round(pct * .4), msg), finish=False)
+    if len(data["frames"]) != count or not all(data["frames"]):
+        raise ValueError("Не все сцены нарисованы. Продолжи раскадровку.")
+    frames = [folder(fid) / f"board-{i:02}.png" for i, fid in enumerate(data["frames"], 1)]
+    data["status"] = "rendering"
+    offset = 40 if fresh else 0
+    update("preflight", offset, "Все кадры готовы. Проверяю озвучку и анимацию")
+    engine.render(ROOT, data["plan"], folder(data["id"]),
+                  lambda stage, pct, msg: update(stage, offset + round(pct * (100-offset)/100), msg),
+                  frames=frames)
+    data.update(status="done", progress=100, stage="done")
+
+
+def build_board(data, indices, update, redraw=False, finish=True):
+    data.setdefault("frames", [None] * len(data["plan"]["scenes"]))
+    data["status"] = "boarding"
+    update("board", 4, "Готовлю раскадровку")
+    def publish(i):
+        data["frames"][i - 1] = data["id"]
+    engine.storyboard(ROOT, data["plan"], folder(data["id"]), indices, update, publish, redraw)
+    if finish:
+        data.update(status="planned", progress=100, stage="board")
+
+
+def board_attempt(ident, index):
+    with studio.lock:
+        source = read(ident)
+    if source["status"] in ACTIVE or not source.get("plan") or source.get("invalid_plan"):
+        raise HTTPException(409, "Нужен готовый план")
+    count = len(source["plan"]["scenes"])
+    if not 0 <= index <= count:
+        raise HTTPException(400, "Нет такой сцены")
+    return {**source, "id": uuid.uuid4().hex, "status": "boarding", "stage": "board",
+            "progress": 0, "error": None, "log": [], "frames": source.get("frames", [None] * count)}
+
+
+@router.post("/jobs/{ident}/board")
+def board(ident: str, request: Request, index: int = 0, redraw: bool = False, missing: bool = False,
+          payload: dict | None = Body(default=None)):
+    local(request)
+    data = board_attempt(ident, index)
+    if payload and "frame" in payload:
+        if not index:
+            raise HTTPException(400, "Выбери одну сцену")
+        data["plan"]["scenes"][index - 1]["frame"] = payload["frame"]
+        try:
+            data["plan"] = engine.validate_plan(data["plan"], data["plan"]["target_seconds"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        # A previous image no longer represents this description if generation fails.
+        data["frames"][index - 1] = None
+    indices = [index] if index else [i for i, frame in enumerate(data["frames"], 1) if not missing or not frame]
+    if not indices:
+        raise HTTPException(409, "Все кадры уже готовы")
+    return launch(data, lambda update: build_board(data, indices, update, redraw))
+
+
+@router.post("/jobs/{ident}/frames/{index}")
+def upload_frame(ident: str, index: int, request: Request, image: bytes = Body(media_type="application/octet-stream")):
+    local(request)
+    if index < 1:
+        raise HTTPException(400, "Нет такой сцены")
+    data = board_attempt(ident, index)
+    def worker(update):
+        engine.save_png(folder(data["id"]) / f"board-{index:02}.png", image)
+        data["frames"][index - 1] = data["id"]
+        data.update(status="planned", progress=100)
+    return launch(data, worker)
+
+
+@router.get("/jobs/{ident}/frames/{index}")
+def frame(ident: str, index: int):
+    path = folder(ident) / f"board-{index:02}.png"
+    if not 1 <= index <= 16 or not path.is_file():
+        raise HTTPException(404, "Кадр отсутствует")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/jobs/{ident}/render")
 def render(ident: str, request: Request):
     local(request)
@@ -217,14 +297,14 @@ def render(ident: str, request: Request):
         raise HTTPException(409, "Исправь план перед рендером")
     if not source.get("plan") or source["status"] in ACTIVE:
         raise HTTPException(409, "Сначала дождись плана")
+    if "frames" in source:
+        ids = source["frames"]
+        if len(ids) != len(source["plan"]["scenes"]) or not all(ids):
+            raise HTTPException(409, "Сначала подготовь все кадры раскадровки")
     # Every attempt gets a separate folder; no existing episode is overwritten.
     data = {**source, "id": uuid.uuid4().hex, "status": "rendering", "stage": "preflight",
             "progress": 0, "log": [], "error": None}
-    def worker(update):
-        engine.render(ROOT, data["plan"], folder(data["id"]), update)
-        with studio.lock:
-            data.update(status="done", progress=100, stage="done")
-    return launch(data, worker)
+    return launch(data, lambda update: produce(data, update))
 
 
 @router.get("/jobs/{ident}/video")

@@ -77,7 +77,10 @@ class DirectorTests(unittest.TestCase):
     def test_direct_ltx_without_kontext(self):
         self.run_pipeline(False)
 
-    def run_pipeline(self, with_flux):
+    def test_approved_board_skips_flux(self):
+        self.run_pipeline(True, approved=True)
+
+    def run_pipeline(self, with_flux, approved=False):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             comfy = root / "comfy"
@@ -126,8 +129,12 @@ class DirectorTests(unittest.TestCase):
                   patch.object(d, "free"), patch.object(d, "comfy_session", return_value=nullcontext()),
                   patch.object(d, "subprocess", SimpleNamespace(Popen=fake_popen, STDOUT=subprocess.STDOUT)),
                   patch.object(d, "submit", side_effect=fake_submit)):
-                d.render(root, episode, out, lambda *x: events.append(x))
-            self.assertEqual(stages, ["qwen"] + (["flux", "flux"] if with_flux else []) + ["ltx", "ltx"])
+                frames = [d.assets(root) / (key + ".png") for key in ("valera", "sergey")] if approved else None
+                d.render(root, episode, out, lambda *x: events.append(x), frames=frames)
+            if approved:
+                for i, frame in enumerate(frames, 1):
+                    self.assertEqual(frame.read_bytes(), (out / f"{i:02}-frame.png").read_bytes())
+            self.assertEqual(stages, ["qwen"] + (["flux", "flux"] if with_flux and not approved else []) + ["ltx", "ltx"])
             if not with_flux:
                 for i, key in enumerate(("sergey", "valera"), 1):
                     self.assertEqual((out / f"{i:02}-frame.png").read_bytes(),
@@ -168,12 +175,69 @@ class DirectorTests(unittest.TestCase):
                     self.fail("job stuck")
                 planned = wait(response.json()["id"])
                 self.assertEqual(planned["status"], "planned")
+                def auto_board(root, plan, out, indices, update, publish, redraw):
+                    self.assertEqual(indices, [1, 2])
+                    for i in indices:
+                        (out / f"board-{i:02}.png").write_bytes(png("blue"))
+                        publish(i)
+                with patch.object(d, "storyboard", side_effect=auto_board):
+                    response = client.post("/director/chat", headers=headers, json={"message": "Сценарий", "seconds": 10, "render": True})
+                    auto = wait(response.json()["id"])
+                    self.assertEqual(auto["frames"], [auto["id"]] * 2)
+                    self.assertTrue(all(f.exists() for f in d.render.call_args.kwargs["frames"]))
                 response = client.post("/director/jobs/" + planned["id"] + "/render", headers=headers)
                 failed = wait(response.json()["id"])
                 self.assertEqual(failed["status"], "error")
-                self.assertIn("test model missing", failed["error"])
+                self.assertIn("FLUX", failed["error"])
+                self.assertIn("test model missing", auto["error"])
                 self.assertEqual(client.get("/director/jobs/" + failed["id"] + "/video").status_code, 404)
                 self.assertEqual(wait(planned["id"])["status"], "planned")
+
+                def upload(ident, index, color):
+                    result = client.post("/director/jobs/" + ident + "/frames/" + str(index),
+                                         headers={**headers, "Content-Type": "application/octet-stream"},
+                                         content=png(color))
+                    return wait(result.json()["id"])
+                first = upload(planned["id"], 1, "red")
+                self.assertEqual(client.post("/director/jobs/" + first["id"] + "/render", headers=headers).status_code, 409)
+                second = upload(first["id"], 2, "blue")
+                self.assertEqual(second["frames"], [first["id"], second["id"]])
+                self.assertEqual(client.get("/director/jobs/" + first["id"] + "/frames/1").status_code, 200)
+                def generate(root, plan, out, indices, update, publish, redraw):
+                    self.assertEqual(indices, [2])
+                    self.assertTrue(redraw)
+                    publish(2)
+                with patch.object(d, "storyboard", side_effect=generate):
+                    result = client.post("/director/jobs/" + second["id"] + "/board?index=2&redraw=true", headers=headers)
+                    revised = wait(result.json()["id"])
+                    self.assertEqual(revised["frames"], [first["id"], revised["id"]])
+                    self.assertEqual(revised["status"], "planned")
+
+    def test_schnell_storyboard(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            comfy = root / "app/runtime/comfyui"
+            self.assertIsNone(d.board_mode(root))
+            for name in ("diffusion_models/flux1-schnell-Q4_K_S.gguf", *d.FLUX_FILES[1:]):
+                path = comfy / "models" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            self.assertEqual(d.board_mode(root), "Schnell")
+            shutil.copytree(ROOT / "app/workflows", root / "app/workflows")
+            d.save_image(root, "studio", png("red"))
+            (comfy / "output").mkdir()
+            (comfy / "output/test.png").write_bytes(png("blue"))
+            published = []
+            with (patch.object(d, "comfy_session", return_value=nullcontext()), patch.object(d, "free"),
+                  patch.object(d, "submit", return_value={"filename": "test.png"}) as submit):
+                d.storyboard(root, sample(), root, [1, 2], lambda *args: None, published.append, True)
+            self.assertEqual(published, [1, 2])
+            self.assertTrue((root / "board-02.png").is_file())
+            self.assertFalse(list((comfy / "input").iterdir()))
+            graph = submit.call_args.args[0]
+            self.assertEqual(graph["latent"]["class_type"], "VAEEncode")
+            self.assertEqual(graph["sampler"]["inputs"]["denoise"], .88)
+            self.assertIn("near the tree", graph["positive"]["inputs"]["text"])
 
     def test_screenshot_recovery_without_rewriting_other_plans(self):
         raw = sample()

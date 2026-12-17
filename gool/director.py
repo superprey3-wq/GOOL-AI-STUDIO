@@ -78,7 +78,12 @@ def registry(root):
 def save_image(root, key, data):
     if key not in (*CAST, "studio") or not data or len(data) > 20 * 1024**2:
         raise ValueError("Некорректный референс")
-    path = assets(root) / (key + ".png")
+    save_png(assets(root) / (key + ".png"), data)
+
+
+def save_png(path, data):
+    if not data or len(data) > 20 * 1024**2:
+        raise ValueError("Нужна картинка до 20 МБ")
     path.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as img:
         if img.width * img.height > 12_000_000:
@@ -187,6 +192,9 @@ def plan(message, seconds, previous=None, *, http=local_http):
 Use the actual show name in Cyrillic as title. For each scene, text contains ONLY spoken Russian dialogue.
 Write frame, action and camera in English. Describe specific objects and initial positions in frame,
 who physically moves and how in action, and a distinct framing and camera move in camera.
+Turn each script beat into a new standalone first-frame illustration. Explicitly name all visible characters,
+their positions, expressions, props, background, and lighting. Repeat location details across connected shots.
+Show the starting state before each action. Never say "as before" or rely on earlier prompts.
 Never copy field descriptions. Match the user's actions and preserve quoted lines verbatim.
 Create about {max(1, round(seconds / 5))} consecutive shots for {seconds} seconds total.
 Each spoken line should be 5–12 Russian words, only one speaker per shot; alternate hosts naturally.
@@ -383,11 +391,83 @@ def ltx_graph(template, shot, image, audio, seconds, prefix):
     return graph
 
 
-def render(root, episode, out, update):
+def board_mode(root):
+    comfy = root / "app/runtime/comfyui"
+    if kontext_available(comfy):
+        return "Kontext"
+    models = comfy / "models"
+    if all((models / name).is_file() for name in FLUX_FILES[1:]) and any(
+        (models / sub / "flux1-schnell-Q4_K_S.gguf").is_file()
+        for sub in ("unet", "diffusion_models")
+    ):
+        return "Schnell"
+    return None
+
+
+def schnell_graph(root, reference, shot, seed, redraw=False):
+    graph = json.loads((root / "app/workflows/flux_schnell_gguf.json").read_text(encoding="utf-8"))
+    graph["positive"]["inputs"]["text"] = (
+        "Single cinematic 3D cartoon frame, warm studio lighting. " + shot["frame"]
+        + ". Framing: " + shot["camera"] + ". "
+        "Sergey, when visible, is a young adult man with swept brown hair, short beard, "
+        "black hoodie with orange trim, dark jeans and sneakers. Valera, when visible, "
+        "is a tiny black and white panda cub in an orange scarf. No captions or panels.")
+    graph["sampler"]["inputs"]["seed"] = seed
+    graph["save"]["inputs"]["filename_prefix"] = f"gool_director/board_{seed}"
+    graph["latent"]["inputs"].update(width=WIDTH, height=HEIGHT)
+    if reference:
+        graph["ref"] = {"class_type": "LoadImage", "inputs": {"image": reference}}
+        graph["latent"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["ref", 0], "vae": ["vae", 0]}}
+        graph["sampler"]["inputs"]["denoise"] = 0.88 if redraw else 0.78
+    return graph
+
+
+def storyboard(root, episode, out, indices, update, publish, redraw=False):
+    mode = board_mode(root)
+    if not mode:
+        raise RuntimeError("Нет полного комплекта FLUX Schnell или Kontext. Загрузи готовые кадры под сценами. Ничего не скачано.")
+    comfy = root / "app/runtime/comfyui"
+    (comfy / "input").mkdir(parents=True, exist_ok=True)
+    with comfy_session(comfy, out):
+        for pos, i in enumerate(indices):
+            shot = episode["scenes"][i - 1]
+            pct = 5 + round(90 * pos / len(indices))
+            update("board", pct, f"FLUX {mode} · сцена {i} · готово {pos}/{len(indices)}")
+            source = direct_frame(root, shot)
+            staged = comfy / "input" / f"{out.name}_board_{i}.png"
+            seed = int.from_bytes(os.urandom(6), "big")
+            try:
+                if source.is_file():
+                    with Image.open(source) as img:
+                        ImageOps.fit(img.convert("RGB"), (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS).save(staged)
+                if mode == "Kontext":
+                    if not staged.exists():
+                        raise ValueError(f"Добавь референс для сцены {i} или общий кадр студии.")
+                    graph = flux_graph(root, staged.name, shot, seed)
+                else:
+                    graph = schnell_graph(root, staged.name if staged.exists() else None, shot, seed, redraw)
+                item = submit(graph, out, f"board-{i:02}", lambda msg: update("board", pct, msg),
+                              node="save", ext=".png")
+                src = preview.output_file(comfy / "output", item)
+                save_png(out / f"board-{i:02}.png", src.read_bytes())
+                publish(i)
+                update("board", 5 + round(90 * (pos + 1) / len(indices)), f"Сцена {i} готова")
+            finally:
+                staged.unlink(missing_ok=True)
+        free(8189)
+
+
+def render(root, episode, out, update, frames=None):
     episode = validate_plan(episode, episode["target_seconds"])
     comfy, template, voice_python, exe = preflight(root, episode)
     use_flux = kontext_available(comfy)
-    if not use_flux:
+    if frames is not None:
+        if len(frames) != len(episode["scenes"]) or not all(f.is_file() for f in frames):
+            raise ValueError("В раскадровке отсутствуют кадры.")
+        for i, frame in enumerate(frames, 1):
+            shutil.copyfile(frame, out / f"{i:02}-frame.png")
+        update("frames", 6, "Использую принятые кадры раскадровки")
+    elif not use_flux:
         update("preflight", 6, "FLUX Kontext не найден. LTX анимирует сохранённые кадры напрямую, без создания новых стартовых поз.")
     shots = episode["scenes"]
     n = len(shots)
@@ -444,7 +524,9 @@ def render(root, episode, out, update):
             raise RuntimeError("Реплика длиннее 10 секунд: разбей её на две сцены и повтори.")
         tick("audio", 20, f"Озвучка готова: {sum(durations):.1f} сек. (цель {episode['target_seconds']} сек.)")
         with comfy_session(comfy, out):
-            if use_flux:
+            if frames is not None:
+                tick("frames", 44, "Раскадровка готова для LTX")
+            elif use_flux:
                 ref = stage_file(assets(root) / "studio.png", "studio.png")
                 refs = {"studio": ref}
                 for key in CAST:

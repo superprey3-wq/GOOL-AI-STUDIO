@@ -5,8 +5,8 @@ type Character = { name: string; description: string; image_ready: boolean; voic
 type Registry = { characters: Record<string, Character>; studio_ready: boolean }
 type Scene = { speaker: string; text: string; frame: string; action: string; camera: string; reference?: string }
 type Plan = { title: string; target_seconds: number; scenes: Scene[] }
-type Job = { invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
-type State = { registry: Registry; job: Job | null }
+type Job = { frames?: (string | null)[]; invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
+type State = { board_mode?: string | null; registry: Registry; job: Job | null }
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-gool-studio': 'director' }
   if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? 'application/octet-stream' : 'application/json'
@@ -24,13 +24,14 @@ export default function Director() {
   const [state, setState] = useState<State | null>(null)
   const [message, setMessage] = useState('')
   const [seconds, setSeconds] = useState(30)
-  const [automatic, setAutomatic] = useState(false)
+  const [automatic, setAutomatic] = useState(true)
   const [transcript, setTranscript] = useState('')
   const [voice, setVoice] = useState<File | null>(null)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const job = state?.job
-  const active = job?.status === 'planning' || job?.status === 'rendering'
+  const complete = !!job?.frames?.length && job.frames.every(Boolean)
+  const active = job?.status === 'boarding' || job?.status === 'planning' || job?.status === 'rendering'
   const busy = pending || active
   const registry = state?.registry
   const ready = !!registry?.studio_ready && !!registry.characters.sergey?.voice_ready && !!registry.characters.valera?.voice_ready
@@ -63,8 +64,10 @@ export default function Director() {
     } catch (e) { setError(String(e)) }
     finally { setPending(false) }
   }
+  const board = (index: number, redraw = false, missing = false, frame?: string) => act(() =>
+    request('/jobs/' + job?.id + '/board?index=' + index + '&redraw=' + redraw + '&missing=' + missing, 'POST', frame === undefined ? undefined : { frame }))
   const send = (revision: boolean) => act(async () => {
-    await request<Job>('/chat', 'POST', { message, seconds, render: automatic, previous: revision ? job?.id : undefined })
+    await request<Job>('/chat', 'POST', { message, seconds, render: automatic, storyboard: !automatic, previous: revision ? job?.id : undefined })
     setMessage('')
   })
   const upload = (key: string, file?: File) => {
@@ -76,7 +79,7 @@ export default function Director() {
         <header className="mb-6">
           <div className="text-xs text-text-muted uppercase tracking-widest">GOOL AI STUDIO · локальный режим</div>
           <h1 className="text-3xl font-semibold mt-2">ИИ-режиссёр</h1>
-          <p className="text-text-secondary mt-2">Сергей и Валера · опиши выпуск, а студия подготовит сценарий, озвучку и анимацию.</p>
+          <p className="text-text-secondary mt-2">Вставь сценарий. Режиссёр спланирует сцены, нарисует кадры, озвучит героев и соберёт видео. Сними галочку «Автоматически до MP4», чтобы остановиться на раскадровке.</p>
         </header>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
           <section className="rounded-2xl bg-bg-surface border border-border-subtle p-5 flex flex-col gap-5 min-w-0">
@@ -89,7 +92,7 @@ export default function Director() {
               <div className="self-end max-w-[90%] bg-bg-muted rounded-2xl px-4 py-3 whitespace-pre-wrap text-sm">{job.message}</div>
               <div className="rounded-xl border border-border-subtle p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold">Режиссёр · {job.invalid_plan ? 'Нужна правка сцен' : job.status === 'planned' ? 'План готов' : job.status === 'done' ? 'Выпуск готов' : job.status === 'error' ? 'Ошибка' : job.stage}</span>
+                  <span className="font-semibold">Режиссёр · {job.invalid_plan ? 'Нужна правка сцен' : job.status === 'boarding' ? 'Рисую сцены' : job.status === 'planned' ? (complete ? 'Раскадровка готова' : 'План готов') : job.status === 'done' ? 'Выпуск готов' : job.status === 'error' ? 'Ошибка' : job.stage}</span>
                   <span className="text-sm tabular-nums">{job.progress}%</span>
                 </div>
                 <div className="mt-3 h-2 rounded-full bg-bg-muted overflow-hidden"><div className="h-full bg-accent transition-all" style={{ width: job.progress + '%' }} /></div>
@@ -102,6 +105,50 @@ export default function Director() {
               {job.plan && <div>
                 <h2 className="font-semibold text-lg">{job.plan.title}</h2>
                 <p className="text-sm text-text-muted mb-3">Цель: {job.plan.target_seconds} сек. · {job.plan.scenes.length} сцен</p>
+                {!job.invalid_plan && <div className="mb-4 space-y-3">
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <strong>Раскадровка · {job.frames?.filter(Boolean).length ?? 0}/{job.plan.scenes.length}</strong>
+                    {state?.board_mode && <button className={btn} disabled={busy} onClick={() => board(0)}>
+                      {job.frames?.some(Boolean) ? 'Перерисовать все' : 'Создать раскадровку'}
+                    </button>}
+                    {state?.board_mode && job.frames?.some(Boolean) && !complete && <button className={btn} disabled={busy} onClick={() => board(0, false, true)}>Дорисовать недостающие</button>}
+                  </div>
+                  <p className="text-xs text-text-secondary">{state?.board_mode === 'Schnell'
+                    ? 'FLUX Schnell · проверь сходство и реквизит. «Изменить сильнее» даёт больше свободы и может изменить внешность.'
+                    : state?.board_mode ? 'FLUX Kontext · проверь героев и реквизит перед анимацией.'
+                    : 'Локальный FLUX не найден. Можно загрузить свою картинку для каждой сцены.'}</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {job.plan.scenes.map((scene, i) => {
+                      const fid = job.frames?.[i]
+                      const url = BASE + '/jobs/' + fid + '/frames/' + (i + 1)
+                      return <article key={i} className="rounded-xl border border-border-subtle bg-bg-base p-3 space-y-2">
+                        <p className="text-sm font-semibold">{i + 1} · {scene.speaker === 'sergey' ? 'Сергей' : 'Валера'}</p>
+                        {fid ? <a href={url} target="_blank" rel="noreferrer"><img className="w-full rounded-lg" src={url} alt={'Кадр ' + (i + 1)} /></a>
+                          : <div className="aspect-video grid place-items-center rounded-lg bg-bg-muted text-sm">Кадр ещё не готов</div>}
+                        <p className="text-sm">{scene.text}</p>
+                        {state?.board_mode && <details className="text-xs">
+                          <summary className="cursor-pointer">Изменить описание кадра</summary>
+                          <form key={job.id} onSubmit={e => {
+                            e.preventDefault()
+                            void board(i + 1, false, false, String(new FormData(e.currentTarget).get('frame')))
+                          }}>
+                            <textarea name="frame" className="mt-2 w-full bg-bg-muted p-2 rounded" rows={5} defaultValue={scene.frame} maxLength={800} required disabled={busy} />
+                            <button className={btn} disabled={busy}>Нарисовать по описанию (EN)</button>
+                          </form>
+                        </details>}
+                        <div className="flex gap-2 flex-wrap text-xs">
+                          {state?.board_mode && <button className={btn} disabled={busy} onClick={() => board(i + 1)}>{fid ? 'Перерисовать' : 'Нарисовать'}</button>}
+                          {state?.board_mode === 'Schnell' && fid && <button className={btn} disabled={busy} onClick={() => board(i + 1, true)}>Изменить сильнее</button>}
+                          <label className={btn + ' cursor-pointer'}>Свой кадр<input className="hidden" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e => {
+                            const file = e.target.files?.[0]
+                            if (file) void act(() => request('/jobs/' + job.id + '/frames/' + (i + 1), 'POST', file))
+                            e.target.value = ''
+                          }} /></label>
+                        </div>
+                      </article>
+                    })}
+                  </div>
+                </div>}
                 <div className="space-y-2">
                   {job.plan.scenes.map((scene, i) => <details key={i} className="rounded-lg bg-bg-base p-3 border border-border-subtle">
                     <summary className="cursor-pointer text-sm"><strong>{i + 1}. {scene.speaker === 'sergey' ? 'Сергей' : 'Валера'}</strong> — {scene.text}</summary>
@@ -115,7 +162,7 @@ export default function Director() {
                   <button className={mainBtn + ' mt-2'} disabled={busy} onClick={() => void act(() => request('/jobs/' + job.id + '/repair', 'POST'))}>Исправить план</button>
                 </div>}
                 {missing && <p className="mt-3 text-warning text-sm">Для видео добавь справа — {missing}.</p>}
-                {!active && !job.invalid_plan && job.status !== 'done' && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{job.status === 'error' ? 'Повторить рендер' : 'Создать видео по плану'}</button>}
+                {!active && !job.invalid_plan && job.status !== 'done' && (!job.frames || complete) && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{complete ? 'Создать видео по раскадровке' : 'Нарисовать сцены и создать видео'}</button>}
               </div>}
               {job.status === 'done' && <div>
                 <video className="w-full rounded-xl bg-black" controls src={BASE + '/jobs/' + job.id + '/video'} />
@@ -126,8 +173,8 @@ export default function Director() {
               <textarea className="w-full rounded-xl bg-bg-base border border-border-subtle p-3 resize-y min-h-[110px] focus:outline-none focus:border-accent" value={message} onChange={e => setMessage(e.target.value)} maxLength={6000} disabled={busy} placeholder="Напиши тему, готовый текст или изменения к предыдущему плану…" />
               <div className="flex items-center gap-3 flex-wrap mt-3 text-sm">
                 <label>Длительность <select className="bg-bg-muted rounded p-2" value={seconds} onChange={e => setSeconds(Number(e.target.value))} disabled={busy}>{[5, 10, 15, 20, 30, 45, 60].map(s => <option key={s} value={s}>{s} сек.</option>)}</select></label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy || !ready} /> Сразу рендерить</label>
-                <button className={mainBtn} type="submit" disabled={busy || !message.trim() || (automatic && !ready)}>{automatic ? 'Создать выпуск' : 'Новый план'}</button>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy || !ready} /> Автоматически до MP4</label>
+                <button className={mainBtn} type="submit" disabled={busy || !message.trim() || (automatic && !ready)}>{automatic ? 'Создать выпуск' : 'План и раскадровка'}</button>
                 {job?.plan && <button className={btn} type="button" disabled={busy || !message.trim() || (automatic && !ready)} onClick={() => void send(true)}>Уточнить план</button>}
               </div>
               {error && <p className="text-error mt-3 text-sm">{error}</p>}
