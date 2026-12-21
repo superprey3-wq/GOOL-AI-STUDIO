@@ -16,12 +16,14 @@ import shutil
 import subprocess
 import sys
 import time
+import wave
 from urllib.error import URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from urllib.parse import quote
 
 from PIL import Image, ImageOps
 from gool import presenter_preview as preview
+from gool import continuity as continuity
 from app.backend.pipeline.episode_director import render_seconds
 from installer.setup_ltx import FILES
 
@@ -201,7 +203,7 @@ Each spoken line should be 5–12 Russian words, only one speaker per shot; alte
 Preserve supplied exact dialogue when possible, split long dialogue without rewriting it.
 Both recurring characters: {json.dumps(CAST, ensure_ascii=False)}.
 Use varied poses, wide shots, walking, interaction with objects and reactions; do not make a series of static talking portraits.
-Use reference studio for wide and two-character shots, speaker id only for solo close-ups. Keep the same original 3D studio, wardrobe and identity throughout. Respect the user's theme.
+Use reference studio for wide and two-character shots; explicitly say both characters. For solo shots use the speaker id and explicitly name only the visible host. Never introduce extra people, reflections, panels or substitute outfits. Prefer one simple action and a steady camera per shot; keep the studio layout fixed. Keep the same original 3D studio, wardrobe and identity throughout. Respect the user's theme.
 Never output paths, shell commands or model names. Output only the specified JSON."""
     prompt = message
     if previous:
@@ -229,13 +231,10 @@ def kontext_available(comfy):
 
 
 def direct_frame(root, shot):
-    # The approved presenter references are full scene images. Use the speaker
-    # for individual action shots and the joint reference for explicit two-shots.
-    framing = (shot["frame"] + " " + shot["camera"]).lower()
-    joint = re.search(r"\b(two[- ]shot|both (?:hosts|characters)|sergey and valera|valera and sergey)\b", framing)
-    speaker = assets(root) / (shot["speaker"] + ".png")
-    if speaker.is_file() and (not joint or shot.get("reference") == shot["speaker"]):
-        return speaker
+    if len(continuity.visible_cast(shot)) == 1:
+        speaker = assets(root) / (shot["speaker"] + ".png")
+        if speaker.is_file():
+            return speaker
     return assets(root) / "studio.png"
 
 
@@ -361,8 +360,8 @@ def flux_graph(root, reference, shot, seed):
     graph = json.loads((root / "app/workflows/flux_kontext_gguf.json").read_text(encoding="utf-8"))
     values = {"ref": {"image": reference}, "positive": {"text":
         "Edit the approved reference into a new cinematic shot in the same original 3D animated studio. "
-        "Preserve both exact character identities and outfits, the panda is small black-and-white. "
-        + shot["frame"] + ". Camera: " + shot["camera"] + ". No text, no duplicate characters."},
+        "Preserve the exact approved visible identity, outfit, set layout and lighting. "
+        + continuity.cast_prompt(shot) + " " + shot["frame"] + ". Camera: " + shot["camera"] + ". No text, no duplicate characters."},
         "latent": {"width": 1024, "height": 592}, "sampler": {"seed": seed, "steps": 16},
         "save": {"filename_prefix": "gool_director/" + reference.removesuffix(".png")}}
     for key, fields in values.items():
@@ -377,8 +376,8 @@ def ltx_graph(template, shot, image, audio, seconds, prefix):
               "398:362": seconds, "406": prefix,
               "398:376": f"Original stylized 3D animation. {CAST[shot['speaker']]['description']} "
                          f"Scene: {shot['frame']}. Camera: {shot['camera']}. Action: {shot['action']}. "
-                         f"Only {speaker} speaks Russian; match the supplied audio. Other character reacts silently. "
-                         "Preserve reference identity, studio lighting and clothing. No morphing, no duplicate limbs."}
+                         f"Only {speaker} speaks Russian; match the supplied audio. " + continuity.cast_prompt(shot) + " "
+                         "Any other visible host reacts silently. Keep the approved studio layout, lighting and wardrobe. No morphing, no duplicate limbs, no split screen, no new props."}
     for key, value in values.items():
         graph[key]["inputs"][preview.FIELDS[key][1]] = value
     # Some API exports expose width/height literals directly. Linked selectors
@@ -409,9 +408,8 @@ def schnell_graph(root, reference, shot, seed, redraw=False):
     graph["positive"]["inputs"]["text"] = (
         "Single cinematic 3D cartoon frame, warm studio lighting. " + shot["frame"]
         + ". Framing: " + shot["camera"] + ". "
-        "Sergey, when visible, is a young adult man with swept brown hair, short beard, "
-        "black hoodie with orange trim, dark jeans and sneakers. Valera, when visible, "
-        "is a tiny black and white panda cub in an orange scarf. No captions or panels.")
+        "Preserve exact face, hair, clothing and proportions in the supplied reference. "
+        "Valera, when visible, is a tiny black and white panda cub. Keep the same studio layout. No captions or panels. " + continuity.cast_prompt(shot))
     graph["sampler"]["inputs"]["seed"] = seed
     graph["save"]["inputs"]["filename_prefix"] = f"gool_director/board_{seed}"
     graph["latent"]["inputs"].update(width=WIDTH, height=HEIGHT)
@@ -457,10 +455,24 @@ def storyboard(root, episode, out, indices, update, publish, redraw=False):
         free(8189)
 
 
-def render(root, episode, out, update, frames=None):
+def render(root, episode, out, update, frames=None, *, quality=False, ingredients=False, reuse=None, retry_index=None):
     episode = validate_plan(episode, episode["target_seconds"])
     comfy, template, voice_python, exe = preflight(root, episode)
     use_flux = kontext_available(comfy)
+    refs_snapshot = out / "references"
+    refs_snapshot.mkdir(exist_ok=True)
+    ref_source = reuse / "references" if reuse and (reuse / "references").is_dir() else assets(root)
+    for key in (*CAST, "studio"):
+        src = ref_source / (key + ".png")
+        if src.is_file():
+            shutil.copyfile(src, refs_snapshot / src.name)
+    if ingredients:
+        status = continuity.model_status(root)
+        if not status["installed"] or not all((refs_snapshot / (key + ".png")).is_file() for key in CAST):
+            raise ValueError("Ingredients: нужен адаптер 1,31 ГБ и отдельные референсы обоих героев. Ничего не скачано.")
+        # Validate graph topology before TTS or rendering.
+        first = ltx_graph(template, episode["scenes"][0], "frame.png", "voice.wav", 5, "video/test")
+        continuity.ingredients_graph(first, episode["scenes"][0], "sheet.png", 5, 0)
     if frames is not None:
         if len(frames) != len(episode["scenes"]) or not all(f.is_file() for f in frames):
             raise ValueError("В раскадровке отсутствуют кадры.")
@@ -489,37 +501,50 @@ def render(root, episode, out, update, frames=None):
             except OSError:
                 continue
             free(port)
-        tick("audio", 10, "Qwen TTS: озвучка двух персонажей")
-        voice_manifest = []
-        for i, shot in enumerate(shots, 1):
-            ref, transcript = voice_paths(root, shot["speaker"])
-            voice_manifest.append({"text": shot["text"], "reference": str(ref),
-                                   "transcript": str(transcript), "output": str(out / f"{i:02}-voice.wav")})
-        manifest = out / "voices.json"
-        json_write(manifest, voice_manifest)
-        env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONUTF8="1", PYTHONUNBUFFERED="1")
-        with (out / "voice.log").open("wb") as log:
-            proc = subprocess.Popen([str(voice_python), "-m", "gool.host", "--batch", str(manifest)],
-                                    cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
-            started = time.monotonic()
-            try:
-                while proc.poll() is None:
-                    try:
-                        proc.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        elapsed = int(time.monotonic() - started)
-                        count = len(list(out.glob("*-voice.wav")))
-                        tick("audio", 10 + round(9 * min(count, n) / n), f"Qwen: {count}/{n}, ожидание {elapsed} сек.")
-                        if elapsed >= 1800:
-                            raise TimeoutError("Qwen TTS не завершился за 30 минут.")
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait()
-        if proc.returncode:
-            raise RuntimeError("Qwen TTS: " + (out / "voice.log").read_bytes()[-2000:].decode("utf-8", "replace"))
-        durations = [preview.trim_audio(exe, out / f"{i:02}-voice.wav", out / f"{i:02}-speech.wav")
-                     for i in range(1, n + 1)]
+        if reuse is not None:
+            if not 1 <= retry_index <= n or frames is None:
+                raise ValueError("Повтор: нет утверждённых кадров или сцены.")
+            durations = []
+            for i in range(1, n + 1):
+                for suffix in ("-voice.wav", "-speech.wav"):
+                    shutil.copyfile(reuse / f"{i:02}{suffix}", out / f"{i:02}{suffix}")
+                with wave.open(str(out / f"{i:02}-speech.wav"), "rb") as wav:
+                    durations.append(wav.getnframes() / wav.getframerate())
+                if i != retry_index:
+                    shutil.copyfile(reuse / f"{i:02}.mp4", out / f"{i:02}.mp4")
+            tick("audio", 20, "Озвучка и остальные сцены сохранены из предыдущего выпуска")
+        else:
+            tick("audio", 10, "Qwen TTS: озвучка двух персонажей")
+            voice_manifest = []
+            for i, shot in enumerate(shots, 1):
+                ref, transcript = voice_paths(root, shot["speaker"])
+                voice_manifest.append({"text": shot["text"], "reference": str(ref),
+                                       "transcript": str(transcript), "output": str(out / f"{i:02}-voice.wav")})
+            manifest = out / "voices.json"
+            json_write(manifest, voice_manifest)
+            env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONUTF8="1", PYTHONUNBUFFERED="1")
+            with (out / "voice.log").open("wb") as log:
+                proc = subprocess.Popen([str(voice_python), "-m", "gool.host", "--batch", str(manifest)],
+                                        cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
+                started = time.monotonic()
+                try:
+                    while proc.poll() is None:
+                        try:
+                            proc.wait(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            elapsed = int(time.monotonic() - started)
+                            count = len(list(out.glob("*-voice.wav")))
+                            tick("audio", 10 + round(9 * min(count, n) / n), f"Qwen: {count}/{n}, ожидание {elapsed} сек.")
+                            if elapsed >= 1800:
+                                raise TimeoutError("Qwen TTS не завершился за 30 минут.")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+            if proc.returncode:
+                raise RuntimeError("Qwen TTS: " + (out / "voice.log").read_bytes()[-2000:].decode("utf-8", "replace"))
+            durations = [preview.trim_audio(exe, out / f"{i:02}-voice.wav", out / f"{i:02}-speech.wav")
+                         for i in range(1, n + 1)]
         if any(s > 10 for s in durations):
             raise RuntimeError("Реплика длиннее 10 секунд: разбей её на две сцены и повтори.")
         tick("audio", 20, f"Озвучка готова: {sum(durations):.1f} сек. (цель {episode['target_seconds']} сек.)")
@@ -536,7 +561,7 @@ def render(root, episode, out, update, frames=None):
                 for i, shot in enumerate(shots, 1):
                     pct = 20 + round(25 * (i - 1) / n)
                     tick("flux", pct, f"FLUX Kontext: кадр {i}/{n}")
-                    graph = flux_graph(root, refs.get(shot.get("reference", "studio"), ref).name, shot, 12000 + i)
+                    graph = flux_graph(root, refs.get(direct_frame(root, shot).stem, ref).name, shot, 12000 + i)
                     item = submit(graph, out, f"flux-{i:02}", lambda m: tick("flux", pct, m), node="save", ext=".png")
                     shutil.copyfile(preview.output_file(comfy / "output", item), out / f"{i:02}-frame.png")
                 free(8189)
@@ -545,7 +570,10 @@ def render(root, episode, out, update, frames=None):
                     source = direct_frame(root, shot)
                     tick("frames", 20 + round(24 * i / n), f"Кадр {i}/{n} для LTX — {source.name}")
                     shutil.copyfile(source, out / f"{i:02}-frame.png")
+            info = local_http(8189, "/object_info", timeout=60) if ingredients else None
             for i, (shot, duration) in enumerate(zip(shots, durations), 1):
+                if reuse is not None and i != retry_index:
+                    continue
                 pct = 45 + round(48 * (i - 1) / n)
                 tick("ltx", pct, f"LTX 2.5: сцена {i}/{n}, {duration:.1f} сек.")
                 seconds = render_seconds(duration, tail=0)
@@ -556,6 +584,21 @@ def render(root, episode, out, update, frames=None):
                 staging.append(padded)
                 preview.ff(exe, "-i", speech, "-af", "apad", "-t", seconds, "-ar", 24000, "-ac", 1, padded)
                 graph = ltx_graph(template, shot, image.name, padded.name, seconds, f"video/{out.name}_{i:02}")
+                seed = int.from_bytes(os.urandom(6), "big")
+                if ingredients:
+                    sheet = out / f"{i:02}-cast.png"
+                    continuity.reference_sheet(shot, refs_snapshot, sheet)
+                    staged_sheet = stage_file(sheet, f"{i:02}-cast.png")
+                    graph = continuity.ingredients_graph(graph, shot, staged_sheet.name, seconds, seed)
+                    continuity.check_nodes(graph, info)
+                elif reuse is not None:
+                    for node in graph.values():
+                        if node["class_type"] == "RandomNoise" and "noise_seed" in node["inputs"]:
+                            node["inputs"]["noise_seed"] = seed
+                        elif node["class_type"] in ("KSampler", "KSamplerAdvanced"):
+                            for key in ("seed", "noise_seed"):
+                                if key in node["inputs"]:
+                                    node["inputs"][key] = seed
                 item = submit(graph, out, f"ltx-{i:02}", lambda m: tick("ltx", pct, m))
                 src = preview.output_file(comfy / "output", item)
                 clip = out / f"{i:02}.mp4"
@@ -564,6 +607,22 @@ def render(root, episode, out, update, frames=None):
                            "-af", "apad", "-t", f"{final_length:.8f}", "-c:v", "libx264", "-preset", "fast",
                            "-crf", 19, "-c:a", "aac", "-ar", 48000, "-ac", 2, clip)
             free(8189)
+        if quality:
+            report = {}
+            if reuse and (reuse / "quality.json").is_file():
+                report = json.loads((reuse / "quality.json").read_text(encoding="utf-8"))
+            for i, (shot, duration) in enumerate(zip(shots, durations), 1):
+                if reuse is not None and i != retry_index and str(i) in report:
+                    continue
+                tick("quality", 94, f"Gemma: проверка внешности и студии · {i}/{n}")
+                report[str(i)] = continuity.inspect_clip(exe, out / f"{i:02}.mp4", duration, shot,
+                                                          refs_snapshot, out / f"{i:02}-frame.png", local_http, preview.ff)
+                json_write(out / "quality.json", report)
+                if report[str(i)]["status"] == "unavailable":
+                    for j in range(i + 1, n + 1):
+                        report.setdefault(str(j), {"status": "unavailable", "reason": "Проверка модели недоступна"})
+                    json_write(out / "quality.json", report)
+                    break
         tick("edit", 95, "FFmpeg: сборка всех сцен")
         (out / "concat.txt").write_text("".join(f"file '{i:02}.mp4'\n" for i in range(1, n + 1)), encoding="utf-8")
         partial = out / "final.partial.mp4"

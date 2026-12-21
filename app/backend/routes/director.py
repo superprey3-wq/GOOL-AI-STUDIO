@@ -45,6 +45,11 @@ def read(ident):
             engine.validate_plan(data["plan"], data["plan"]["target_seconds"])
         except (ValueError, KeyError, TypeError):
             data["invalid_plan"] = True
+    quality = folder(ident) / "quality.json"
+    if quality.is_file():
+        data["quality"] = json.loads(quality.read_text(encoding="utf-8"))
+    if data.get("plan") and not data.get("invalid_plan"):
+        data["risks"] = [engine.continuity.risks(shot) for shot in data["plan"]["scenes"]]
     return data
 
 
@@ -110,7 +115,7 @@ def launch(data, worker):
 def status(request: Request):
     local(request)
     with studio.lock:
-        return {"board_mode": engine.board_mode(ROOT), "registry": engine.registry(ROOT), "job": latest()}
+        return {"board_mode": engine.board_mode(ROOT), "registry": engine.registry(ROOT), "ingredients": engine.continuity.model_status(ROOT), "job": latest()}
 
 
 @router.get("/jobs/{ident}")
@@ -166,7 +171,8 @@ def chat(request: Request, payload: dict = Body(...)):
         with studio.lock:
             previous = read(str(payload["previous"])).get("plan")
     data = {"id": uuid.uuid4().hex, "status": "planning", "stage": "plan", "progress": 0,
-            "message": message, "log": [], "plan": None, "error": None}
+            "message": message, "log": [], "plan": None, "error": None,
+            "ingredients": payload.get("ingredients") is True, "check_quality": payload.get("quality", True) is True}
     def worker(update):
         update("plan", 2, "Gemma3:4b: составляю раскадровку")
         result = engine.plan(message, seconds, previous)
@@ -207,6 +213,10 @@ def repair(ident: str, request: Request):
 
 
 def produce(data, update):
+    if data.get("ingredients"):
+        model = engine.continuity.model_status(ROOT)
+        if not model["installed"] or not model["references_ready"]:
+            raise ValueError("Ingredients: добавь адаптер 1,31 ГБ и отдельные референсы обоих героев. Ничего не скачано.")
     count = len(data["plan"]["scenes"])
     fresh = "frames" not in data
     if fresh:
@@ -222,7 +232,7 @@ def produce(data, update):
     update("preflight", offset, "Все кадры готовы. Проверяю озвучку и анимацию")
     engine.render(ROOT, data["plan"], folder(data["id"]),
                   lambda stage, pct, msg: update(stage, offset + round(pct * (100-offset)/100), msg),
-                  frames=frames)
+                  frames=frames, quality=data.get("check_quality", True), ingredients=data.get("ingredients", False))
     data.update(status="done", progress=100, stage="done")
 
 
@@ -245,6 +255,7 @@ def board_attempt(ident, index):
     count = len(source["plan"]["scenes"])
     if not 0 <= index <= count:
         raise HTTPException(400, "Нет такой сцены")
+    source.pop("quality", None)
     return {**source, "id": uuid.uuid4().hex, "status": "boarding", "stage": "board",
             "progress": 0, "error": None, "log": [], "frames": source.get("frames", [None] * count)}
 
@@ -292,7 +303,7 @@ def frame(ident: str, index: int):
 
 
 @router.post("/jobs/{ident}/render")
-def render(ident: str, request: Request):
+def render(ident: str, request: Request, payload: dict | None = Body(default=None)):
     local(request)
     with studio.lock:
         source = read(ident)
@@ -307,7 +318,49 @@ def render(ident: str, request: Request):
     # Every attempt gets a separate folder; no existing episode is overwritten.
     data = {**source, "id": uuid.uuid4().hex, "status": "rendering", "stage": "preflight",
             "progress": 0, "log": [], "error": None}
+    data.pop("quality", None)
+    if payload is not None:
+        data["ingredients"] = payload.get("ingredients") is True
+        data["check_quality"] = payload.get("quality", True) is True
     return launch(data, lambda update: produce(data, update))
+
+
+@router.post("/jobs/{ident}/retry/{index}")
+def retry_clip(ident: str, index: int, request: Request, payload: dict | None = Body(default=None)):
+    local(request)
+    with studio.lock:
+        source = read(ident)
+    if source["status"] != "done" or not source.get("plan"):
+        raise HTTPException(409, "Нужен завершённый выпуск")
+    count = len(source["plan"]["scenes"])
+    if not 1 <= index <= count:
+        raise HTTPException(400, "Нет такой сцены")
+    old = folder(ident)
+    frames = [old / f"{i:02}-frame.png" for i in range(1, count+1)]
+    required = frames + [old / f"{i:02}{suffix}" for i in range(1, count+1)
+                         for suffix in ("-voice.wav", "-speech.wav", ".mp4")]
+    if not all(p.is_file() for p in required):
+        raise HTTPException(409, "В исходном выпуске не сохранены промежуточные файлы")
+    data = {**source, "id": uuid.uuid4().hex, "status": "rendering", "stage": "retry",
+            "progress": 0, "log": [], "error": None, "retry_of": ident, "retry_index": index}
+    data.pop("quality", None)
+    if payload is not None:
+        data["ingredients"] = payload.get("ingredients") is True
+        data["check_quality"] = payload.get("quality", True) is True
+    def worker(update):
+        engine.render(ROOT, data["plan"], folder(data["id"]), update, frames=frames,
+                      quality=data.get("check_quality", True), ingredients=data.get("ingredients", False),
+                      reuse=old, retry_index=index)
+        data.update(status="done", progress=100, stage="done")
+    return launch(data, worker)
+
+
+@router.get("/jobs/{ident}/clips/{index}")
+def clip(ident: str, index: int):
+    path = folder(ident) / f"{index:02}.mp4"
+    if not 1 <= index <= 16 or not path.is_file() or read(ident)["status"] != "done":
+        raise HTTPException(404, "Сцена отсутствует")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/jobs/{ident}/video")

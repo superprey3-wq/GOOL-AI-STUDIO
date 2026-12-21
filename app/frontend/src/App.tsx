@@ -48,6 +48,7 @@ export default function App() {
     return api ? 'setup' : 'booting'
   })
   const [tab,             setTab]             = useState<Tab>('director')
+  const [legacy, setLegacy] = useState(false)
   const [showNewModal,    setShowNewModal]    = useState(false)
   const [showModelBrowser, setShowModelBrowser]       = useState(false)
   const [showTemplateBrowser, setShowTemplateBrowser] = useState(false)
@@ -104,19 +105,22 @@ export default function App() {
       <UpdateBanner />
 
       <div className="flex flex-1 min-h-0">
-        <ProjectLibrary
+        {legacy && <ProjectLibrary
           onNewProject={() => setShowNewModal(true)}
           onOpenModels={() => setShowModelBrowser(true)}
           onOpenTemplates={() => setShowTemplateBrowser(true)}
           onOpenBatch={() => setShowBatchModal(true)}
           onOpenLongForm={() => setShowLongForm(true)}
-        />
+        />}
 
         <main className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-1 px-4 pt-3 pb-0 border-b border-border-subtle shrink-0">
-            {(['director', 'gool', 'script', 'scenes', 'render'] as Tab[]).map((t) => (
-              <TabButton key={t} label={({director:'ИИ-режиссёр',gool:'Мультсериалы',script:'Сценарий',scenes:'Сцены',render:'Рендер'})[t]} active={tab === t} onClick={() => setTab(t)} />
+            {((legacy ? ['director', 'gool', 'script', 'scenes', 'render'] : ['director']) as Tab[]).map((t) => (
+              <TabButton key={t} label={({director:'Звёзды с Сергеем',gool:'Мультсериалы',script:'Сценарий',scenes:'Сцены',render:'Рендер'})[t]} active={tab === t} onClick={() => setTab(t)} />
             ))}
+            <button className="ml-auto px-3 py-2 text-xs text-text-secondary hover:text-text-primary" onClick={() => { if (legacy) setTab('director'); setLegacy(!legacy) }}>
+              {legacy ? 'Скрыть прежние инструменты' : 'Прежние инструменты'}
+            </button>
           </div>
 
           <div className="flex-1 min-h-0">
@@ -189,4 +193,5 @@ function TabButton({ label, active, onClick }: { label: string; active: boolean;
     </button>
   )
 }
+
 

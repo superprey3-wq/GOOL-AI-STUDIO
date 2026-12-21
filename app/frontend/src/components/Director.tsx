@@ -10,8 +10,9 @@ type Character = { name: string; description: string; image_ready: boolean; voic
 type Registry = { characters: Record<string, Character>; studio_ready: boolean }
 type Scene = { speaker: string; text: string; frame: string; action: string; camera: string; reference?: string }
 type Plan = { title: string; target_seconds: number; scenes: Scene[] }
-type Job = { frames?: (string | null)[]; invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
-type State = { board_mode?: string | null; registry: Registry; job: Job | null }
+type Quality = { status: string; reason: string }
+type Job = { ingredients?: boolean; risks?: string[][]; quality?: Record<string, Quality>; frames?: (string | null)[]; invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
+type State = { ingredients?: { installed: boolean; references_ready: boolean; filename: string; download_gb: number }; board_mode?: string | null; registry: Registry; job: Job | null }
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-gool-studio': 'director' }
   if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? 'application/octet-stream' : 'application/json'
@@ -30,6 +31,8 @@ export default function Director() {
   const [message, setMessage] = useState('')
   const [seconds, setSeconds] = useState(30)
   const [automatic, setAutomatic] = useState(false)
+  const [ingredients, setIngredients] = useState(false)
+  const [quality, setQuality] = useState(true)
   const [transcript, setTranscript] = useState('')
   const [voice, setVoice] = useState<File | null>(null)
   const [error, setError] = useState('')
@@ -41,7 +44,8 @@ export default function Director() {
   const registry = state?.registry
   const ready = !!registry?.studio_ready && !!registry.characters.sergey?.voice_ready && !!registry.characters.valera?.voice_ready
   const canAutoBoard = !!state?.board_mode && !!registry?.studio_ready
-  const canAutoRender = ready && canAutoBoard
+  const canUseMode = !ingredients || !!(state?.ingredients?.installed && state.ingredients.references_ready)
+  const canAutoRender = ready && canAutoBoard && canUseMode
   const maySend = !busy && !!message.trim() && (!automatic || canAutoRender)
 
   const missing = registry ? [
@@ -78,7 +82,7 @@ export default function Director() {
   async function send(revision: boolean) {
     if (!maySend) return
     await act(async () => {
-      await request<Job>('/chat', 'POST', { message, seconds, render: automatic, storyboard: !automatic && canAutoBoard, previous: revision ? job?.id : undefined })
+      await request<Job>('/chat', 'POST', { message, seconds, render: automatic, ingredients, quality, storyboard: !automatic && canAutoBoard, previous: revision ? job?.id : undefined })
       setMessage('')
     })
   }
@@ -90,7 +94,7 @@ export default function Director() {
       <div className="max-w-6xl mx-auto">
         <header className="mb-6">
           <div className="text-xs text-text-muted uppercase tracking-widest">GOOL AI STUDIO · локальный режим</div>
-          <h1 className="text-3xl font-semibold mt-2">ИИ-режиссёр</h1>
+          <h1 className="text-3xl font-semibold mt-2">Звёзды с Сергеем</h1>
           <p className="text-text-secondary mt-2">Вставь сценарий. Режиссёр спланирует сцены, нарисует кадры, озвучит героев и соберёт видео. Начни с плана. Если FLUX и общий кадр готовы, студия также нарисует раскадровку. Голоса нужны только для видео.</p>
         </header>
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
@@ -116,7 +120,7 @@ export default function Director() {
               </div>
               {job.plan && <div>
                 <h2 className="font-semibold text-lg">{job.plan.title}</h2>
-                <p className="text-sm text-text-muted mb-3">Цель: {job.plan.target_seconds} сек. · {job.plan.scenes.length} сцен</p>
+                <p className="text-sm text-text-muted mb-3">Цель: {job.plan.target_seconds} сек. · {job.plan.scenes.length} сцен{job.status === 'done' ? (job.ingredients ? ' · Ingredients' : ' · LTX Stable') : ''}</p>
                 {!job.invalid_plan && <div className="mb-4 space-y-3">
                   <div className="flex flex-wrap gap-2 items-center">
                     <strong>Раскадровка · {job.frames?.filter(Boolean).length ?? 0}/{job.plan.scenes.length}</strong>
@@ -138,6 +142,13 @@ export default function Director() {
                         {fid ? <a href={url} target="_blank" rel="noreferrer"><img className="w-full rounded-lg" src={url} alt={'Кадр ' + (i + 1)} /></a>
                           : <div className="aspect-video grid place-items-center rounded-lg bg-bg-muted text-sm">Кадр ещё не готов</div>}
                         <p className="text-sm">{scene.text}</p>
+                        {!!job.risks?.[i]?.length && <p className="text-xs text-warning">Риски: {job.risks[i].join(' · ')}</p>}
+                        {job.status === 'done' && <>
+                          <a className="text-accent text-xs" href={BASE + '/jobs/' + job.id + '/clips/' + (i + 1)} target="_blank" rel="noreferrer">Посмотреть сцену</a>
+                          {job.quality?.[String(i + 1)] && <p className={'text-xs ' + (job.quality[String(i + 1)].status === 'warn' ? 'text-warning' : 'text-text-secondary')}>
+                            {({pass:'Без явных дефектов', warn:'Нужен просмотр', uncertain:'Не уверена', unavailable:'Нет проверки'} as Record<string,string>)[job.quality[String(i + 1)].status]} · {job.quality[String(i + 1)].reason}</p>}
+                          <button className={btn + ' text-xs block'} disabled={busy || !canUseMode} onClick={() => void act(() => request('/jobs/' + job.id + '/retry/' + (i + 1), 'POST', { ingredients, quality }))}>Переснять только эту сцену</button>
+                        </>}
                         {state?.board_mode && <details className="text-xs">
                           <summary className="cursor-pointer">Изменить описание кадра</summary>
                           <form key={job.id} onSubmit={e => {
@@ -174,7 +185,7 @@ export default function Director() {
                   <button className={mainBtn + ' mt-2'} disabled={busy} onClick={() => void act(() => request('/jobs/' + job.id + '/repair', 'POST'))}>Исправить план</button>
                 </div>}
                 {missing && <p className="mt-3 text-warning text-sm">Для видео добавь справа — {missing}.</p>}
-                {!active && !job.invalid_plan && job.status !== 'done' && (complete || (!job.frames && canAutoBoard)) && <button className={mainBtn + ' mt-4'} disabled={busy || !ready} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST'))}>{complete ? 'Создать видео по раскадровке' : 'Нарисовать сцены и создать видео'}</button>}
+                {!active && !job.invalid_plan && job.status !== 'done' && (complete || (!job.frames && canAutoBoard)) && <button className={mainBtn + ' mt-4'} disabled={busy || !ready || !canUseMode} onClick={() => void act(() => request('/jobs/' + job.id + '/render', 'POST', { ingredients, quality }))}>{complete ? 'Создать видео по раскадровке' : 'Нарисовать сцены и создать видео'}</button>}
               </div>}
               {job.status === 'done' && <div>
                 <video className="w-full rounded-xl bg-black" controls src={BASE + '/jobs/' + job.id + '/video'} />
@@ -208,7 +219,7 @@ export default function Director() {
                 <input className="text-xs w-full mt-2" type="file" accept=".wav,audio/wav" disabled={busy} onChange={e => setVoice(e.target.files?.[0] ?? null)} />
                 <textarea className="w-full rounded bg-bg-base border border-border-subtle text-xs p-2 mt-2" value={transcript} onChange={e => setTranscript(e.target.value)} placeholder="Точный текст записи" disabled={busy} />
                 <button className={btn + ' mt-2 text-xs'} disabled={busy || !voice || !transcript.trim()} onClick={() => { if (voice) void act(() => request('/valera-voice?transcript=' + encodeURIComponent(transcript), 'POST', voice)) }}>Сохранить голос Валеры</button>
-                <p className="text-xs text-text-muted mt-2">Голос Сергея можно изменить в прежнем разделе «Мультсериалы».</p>
+                <p className="text-xs text-text-muted mt-2">Голос Сергея: «Прежние инструменты» → «Мультсериалы».</p>
               </div>
             </section>
             <section className="rounded-2xl border border-border-subtle bg-bg-surface p-4">
@@ -216,6 +227,20 @@ export default function Director() {
               <p className="text-sm text-text-secondary mt-2">Утверждённый общий кадр обоих героев. Используется для сохранения внешности и окружения.</p>
               <label className={btn + ' block mt-3 text-xs cursor-pointer'}>{registry?.studio_ready ? 'Общий кадр сохранён · заменить' : 'Загрузить общий кадр'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={busy} onChange={e => { upload('studio', e.target.files?.[0]); e.target.value = '' }} /></label>
               {!ready && <p className="mt-3 text-xs text-warning">Для рендера нужны общий кадр и оба голоса.</p>}
+            </section>
+            <section className="rounded-2xl border border-border-subtle bg-bg-surface p-4 space-y-3">
+              <h2 className="font-semibold">Постоянство внешности</h2>
+              <label className="block text-sm">Режим анимации
+                <select className="w-full bg-bg-muted rounded p-2 mt-1" disabled={busy} value={ingredients ? 'ingredients' : 'stable'} onChange={e => setIngredients(e.target.value === 'ingredients')}>
+                  <option value="stable">Стабильный · текущий LTX</option>
+                  <option value="ingredients">Ingredients · эксперимент</option>
+                </select>
+              </label>
+              <p className="text-xs text-text-secondary">{state?.ingredients?.installed ? 'Адаптер найден. Совместимость проверяется при запуске.' : 'Ingredients: требуется 1,31 ГБ весов (скачивание только вручную).'}
+                {' '}{state?.ingredients?.references_ready ? 'Все референсы готовы.' : 'Нужны отдельные кадры Сергея и Валеры.'}</p>
+              <a className="text-xs text-accent break-all" href="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients" target="_blank" rel="noreferrer">Модель Ingredients и условия доступа</a>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={quality} disabled={busy} onChange={e => setQuality(e.target.checked)} /> Проверить сцены через Gemma (CPU)</label>
+              <p className="text-xs text-text-muted">Выбранный режим применяется к следующему рендеру или пересъёмке. Проверка отмечает дефекты для просмотра, но не гарантирует идеальное сходство.</p>
             </section>
             <section className="rounded-2xl border border-border-subtle bg-bg-surface p-4 text-xs text-text-muted">
               <strong className="text-text-primary">RTX 4060 · 8 ГБ</strong>

@@ -71,3 +71,45 @@ encoding/mux/concat. They do not exercise actual CUDA, the user's local graph,
 Ollama inference, Qwen voice clone, or LTX image quality. Run a 10-second
 two-host pilot on the laptop before attempting 60 seconds. FLUX Kontext
 dev weights have non-commercial licensing; consider this before monetization.
+
+## Continuity update — Звёзды с Сергеем
+
+- Default **Stable** mode retains the proven audio-conditioned graph. Planning,
+  FLUX and LTX specify the exact visible cast (solo or two hosts), no extras,
+  unchanged wardrobe and studio. The old generators remain available under
+  **Прежние инструменты**, including the old voice management.
+- **Ingredients (experimental)** uses a separate character-reference sheet,
+  repeated through the video guide, plus the approved opening frame and the
+  existing audio latent. It uses a single distilled pass, so quality and memory
+  use can differ from the original two-stage workflow. It requires the official
+  IC-LoRA node pack already present in the local ComfyUI or installed manually,
+  separate single-character reference images, and the 1.31 GB official adapter.
+  No model is downloaded by opening the Studio or by selecting the mode.
+  The graph is rejected if the old sound path cannot be identified, the
+  model loaders are incompatible, or required ComfyUI nodes are missing.
+- Optional download from the repository root, using the Studio Python:
+  `python -m installer.setup_ingredients`. Accept the
+  [model terms](https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients)
+  and authenticate via Hugging Face first if required. The script checks
+  remote size/revision and asks before downloading the single weight.
+  Manual location: `app/runtime/comfyui/models/loras/ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors`.
+  Compatibility of the quantized W4A8 model, local nodes, audio synchronization,
+  short clips (training bucket 121 frames), and 8 GB VRAM remains to be tested
+  on the laptop. Start with the existing Stable mode or a short pilot.
+- Per-shot risk hints flag complex camera motion, prop contact and two hosts.
+  Optional Gemma vision inspection uses CPU, three sampled video frames and
+  approved references. Suggestions are saved in `quality.json`, not treated
+  as ground truth. If Gemma is unavailable, the inspection is skipped and
+  the video still assembles.
+- A completed episode can be reconstructed by selecting **Переснять только
+  эту сцену**. The chosen clip is regenerated with a new seed when supported,
+  and the other original clips, WAVs and opening frames are copied as-is.
+  The new episode has its own output folder; the old release is untouched.
+  No voice cloning or FLUX rerender is required for this operation. Review the
+  original and alternative manually; if the starting frame itself is bad,
+  regenerate it in the storyboard instead. No videos, model weights, or
+  personal references are automatically deleted.
+
+Implementation follows the documented IC-LoRA Ingredients single-stage pattern
+(Lightricks example workflow and MIT OpenField Cast graph), adapted to GOOL's
+existing audio workflow rather than using a silent or generated-audio graph.

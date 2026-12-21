@@ -131,6 +131,18 @@ class DirectorTests(unittest.TestCase):
                   patch.object(d, "submit", side_effect=fake_submit)):
                 frames = [d.assets(root) / (key + ".png") for key in ("valera", "sergey")] if approved else None
                 d.render(root, episode, out, lambda *x: events.append(x), frames=frames)
+                if approved:
+                    replacement = root / "outputs/director_retake"
+                    replacement.mkdir()
+                    before = list(stages)
+                    d.render(root, episode, replacement, lambda *x: None,
+                             frames=[out / f"{i:02}-frame.png" for i in (1, 2)],
+                             reuse=out, retry_index=2)
+                    self.assertEqual(stages[len(before):], ["ltx"])
+                    self.assertEqual((replacement / "01.mp4").read_bytes(), (out / "01.mp4").read_bytes())
+                    self.assertEqual((replacement / "02-speech.wav").read_bytes(), (out / "02-speech.wav").read_bytes())
+                    self.assertTrue((replacement / "final.mp4").is_file())
+                    stages[:] = before
             if approved:
                 for i, frame in enumerate(frames, 1):
                     self.assertEqual(frame.read_bytes(), (out / f"{i:02}-frame.png").read_bytes())
@@ -331,3 +343,72 @@ class DirectorTests(unittest.TestCase):
                 path.touch()
             with self.assertRaisesRegex(RuntimeError, "LTX-presenter-api.json"):
                 d.preflight(root, episode)
+
+
+class ContinuityTests(unittest.TestCase):
+    def test_cast_and_risk(self):
+        from gool import continuity as c
+        shot = sample()["scenes"][0]
+        self.assertEqual(c.visible_cast(shot), ("sergey", "valera"))
+        self.assertIn("Два героя в кадре", c.risks(shot))
+        shot.update(frame="Solo close-up of Sergey", camera="Static camera", reference="sergey")
+        self.assertEqual(c.visible_cast(shot), ("sergey",))
+        self.assertIn("Exactly one", c.cast_prompt(shot))
+        self.assertNotIn("Preserve both", d.flux_graph(ROOT, "ref.png", shot, 1)["positive"]["inputs"]["text"])
+
+    def test_ingredients_reuses_audio_and_crops_guide(self):
+        from gool import continuity as c
+        base = p.graph_template(test_graph())
+        base = d.ltx_graph(base, sample()["scenes"][0], "frame.png", "voice.wav", 5, "video/test")
+        for idx, kind, field in ((0, "UNETLoader", "unet_name"), (1, "CLIPLoader", "clip_name"), (2, "VAELoader", "vae_name")):
+            base["loader"+str(idx)] = {"class_type": kind, "inputs": {field: Path(d.FILES[idx][1]).name}}
+        base["audio"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["398:421", 0]}}
+        base["concat"] = {"class_type": "LTXVConcatAVLatent", "inputs": {"audio_latent": ["audio", 0]}}
+        g = c.ingredients_graph(base, sample()["scenes"][0], "sheet.png", 5, 42)
+        self.assertEqual(g["gool_ic_combined"]["inputs"]["audio_latent"], ["audio", 0])
+        self.assertEqual(g["398:421"]["inputs"]["audio"], "voice.wav")
+        self.assertEqual(g["gool_ic_hold"]["inputs"]["amount"], 121)
+        self.assertEqual(g["gool_ic_decode"]["inputs"]["samples"], ["gool_ic_crop", 2])
+        self.assertEqual(g["gool_ic_first"]["inputs"]["image"], ["395", 0])
+        with self.assertRaisesRegex(ValueError, "нет узла"):
+            c.check_nodes(g, {})
+        del base["concat"]
+        with self.assertRaisesRegex(ValueError, "звуковую ветку"):
+            c.ingredients_graph(base, sample()["scenes"][0], "sheet.png", 5, 42)
+
+    def test_reference_sheet_solo(self):
+        from gool import continuity as c
+        from PIL import Image
+        shot = sample()["scenes"][0]
+        shot.update(frame="Solo close-up of Sergey", camera="Static camera", reference="sergey")
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            (out / "sergey.png").write_bytes(png("red"))
+            c.reference_sheet(shot, out, out / "sheet.png")
+            with Image.open(out / "sheet.png") as im:
+                self.assertEqual(im.size, (768,448))
+                self.assertEqual(im.getpixel((384, 224)), (255,0,0))
+
+    def test_quality_uses_images_and_is_nonfatal(self):
+        from gool import continuity as c
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            (out / "frame.png").write_bytes(png("red"))
+            (out / "sergey.png").write_bytes(png("green"))
+            (out / "valera.png").write_bytes(png("blue"))
+            clip = out / "01.mp4"
+            def ff(exe, *args):
+                Path(args[-1]).write_bytes(png("blue"))
+            def http(port, path, body, timeout):
+                self.assertEqual(port, 11434)
+                self.assertEqual(body["model"], "gemma3:4b")
+                self.assertEqual(body["options"]["num_gpu"], 0)
+                self.assertTrue(body["images"][0])
+                return {"response": '{"status":"warn","reason":"Лишняя фигура"}'}
+            check = c.inspect_clip("fake", clip, 5, sample()["scenes"][0], out, out / "frame.png", http, ff)
+            self.assertEqual(check["status"], "warn")
+            self.assertEqual(list(out.glob("*-qc-*.jpg")), [])
+            def unavailable(*a, **k):
+                raise OSError("offline")
+            self.assertEqual(c.inspect_clip("fake", clip, 5, sample()["scenes"][0],
+                                           out, out / "frame.png", unavailable, ff)["status"], "unavailable")

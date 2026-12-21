@@ -354,3 +354,16 @@
 - **Context Modifications:** v2.0.0 stays tagged without a release; v2.0.1 is the first tag expected to ship installers. Add real icons to app/frontend/build/ later and put the icon keys back.
 
 ---
+
+---
+
+- **Timestamp:** 2026-12-21
+- **Target Subsystem:** GOOL director, Stars with Sergey
+- **Intent:** Reduce identity/scene drift and extra figures on RTX 4060 8 GB.
+- **Changes:** explicit cast lock and risk hints; optional single-stage Ingredients
+  graph with persistent cast sheet and existing audio branch, guarded by local
+  prerequisites; optional CPU visual QC; per-clip regeneration with unchanged
+  audio and other clips in a new release; legacy UI collapsed but retained.
+- **Safety/limitations:** No automatic model installs or file deletion. Existing
+  audio graph stays default. Experimental W4A8/IC-LoRA requires local node,
+  CUDA, image-quality and lip-sync verification; automated tests mock inference.
