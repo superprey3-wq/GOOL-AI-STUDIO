@@ -373,3 +373,6 @@
   sheet, prompt layout description, minimum 121-frame generation padded with
   silence and trimmed to speech. Existing refs, clips and Stable mode unchanged.
   Local assets are not committed; real GPU compatibility remains unverified.
+- **2026-12-23 — fast Ingredients pilot:** one-scene deterministic API and UI
+  bypass the LLM planner and FLUX, preserving the approved master and original
+  episodes. Output still uses local Qwen, the Ingredients graph and FFmpeg.

@@ -190,6 +190,44 @@ def chat(request: Request, payload: dict = Body(...)):
     return launch(data, worker)
 
 
+@router.post("/ingredients-pilot")
+def ingredients_pilot(request: Request, payload: dict = Body(...)):
+    """One reproducible shot: no language model or FLUX board generation."""
+    local(request)
+    speaker = payload.get("speaker", "sergey")
+    if speaker not in ("sergey", "valera"):
+        raise HTTPException(400, "Выбери Сергея или Валеру")
+    model = engine.continuity.model_status(ROOT)
+    if not (model["installed"] and model["references_ready"] and model["sheet_ready"]):
+        raise HTTPException(409, "Нужны Ingredients, исходные референсы и полный лист")
+    if not engine.registry(ROOT)["characters"][speaker]["voice_ready"]:
+        raise HTTPException(409, "Сначала добавь голос выбранного героя")
+    text = ("Друзья, всем привет! Добро пожаловать на Звёзды с Сергеем!"
+            if speaker == "sergey" else "Всем привет! А где мои новогодние мандарины?")
+    name = "Sergey" if speaker == "sergey" else "Valera"
+    shot = {"speaker": speaker, "reference": speaker, "text": text,
+            "frame": f"Solo medium shot of {name} standing beside the Christmas tree in the approved astronomy studio. Only this host is visible.",
+            "action": f"{name} smiles, looks into the camera and gives a small friendly wave while speaking.",
+            "camera": "Static eye level medium shot, no camera motion"}
+    plan = engine.validate_plan({"title": "Ingredients · тест " + engine.CAST[speaker]["name"], "scenes": [shot]}, 5)
+    ident = uuid.uuid4().hex
+    data = {"id": ident, "status": "rendering", "stage": "preflight", "progress": 0,
+            "message": "Тест постоянства: " + engine.CAST[speaker]["name"] + ". Одна сцена без Gemma и FLUX.",
+            "log": [], "plan": plan, "error": None, "ingredients": True,
+            "check_quality": payload.get("quality", False) is True, "frames": [ident], "pilot": True}
+    def worker(update):
+        update("preflight", 1, "Тест: пропускаю Gemma-планировщик и FLUX. Анимация из полного листа.")
+        # Preview only: in the master-sheet path this stored image is never
+        # used as initial conditioning, but keeps the existing UI/API intact.
+        source = engine.assets(ROOT) / (speaker + ".png")
+        engine.save_png(folder(ident) / "board-01.png", source.read_bytes())
+        engine.render(ROOT, plan, folder(ident), update,
+                      frames=[folder(ident) / "board-01.png"],
+                      ingredients=True, quality=data["check_quality"])
+        data.update(status="done", progress=100, stage="done")
+    return launch(data, worker)
+
+
 @router.post("/jobs/{ident}/repair")
 def repair(ident: str, request: Request):
     local(request)

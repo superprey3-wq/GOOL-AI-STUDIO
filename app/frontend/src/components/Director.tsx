@@ -11,7 +11,7 @@ type Registry = { characters: Record<string, Character>; studio_ready: boolean }
 type Scene = { speaker: string; text: string; frame: string; action: string; camera: string; reference?: string }
 type Plan = { title: string; target_seconds: number; scenes: Scene[] }
 type Quality = { status: string; reason: string }
-type Job = { ingredients?: boolean; risks?: string[][]; quality?: Record<string, Quality>; frames?: (string | null)[]; invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
+type Job = { pilot?: boolean; ingredients?: boolean; risks?: string[][]; quality?: Record<string, Quality>; frames?: (string | null)[]; invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
 type State = { ingredients?: { installed: boolean; references_ready: boolean; sheet_ready?: boolean; filename: string; download_gb: number }; board_mode?: string | null; registry: Registry; job: Job | null }
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-gool-studio': 'director' }
@@ -123,7 +123,7 @@ export default function Director() {
                 <p className="text-sm text-text-muted mb-3">Цель: {job.plan.target_seconds} сек. · {job.plan.scenes.length} сцен{job.status === 'done' ? (job.ingredients ? ' · Ingredients' : ' · LTX Stable') : ''}</p>
                 {!job.invalid_plan && <div className="mb-4 space-y-3">
                   <div className="flex flex-wrap gap-2 items-center">
-                    <strong>Раскадровка · {job.frames?.filter(Boolean).length ?? 0}/{job.plan.scenes.length}</strong>
+                    <strong>{job.pilot ? "Референс теста" : "Раскадровка"} · {job.frames?.filter(Boolean).length ?? 0}/{job.plan.scenes.length}</strong>
                     {state?.board_mode && <button className={btn} disabled={busy} onClick={() => board(0)}>
                       {job.frames?.some(Boolean) ? 'Перерисовать все' : 'Создать раскадровку'}
                     </button>}
@@ -241,6 +241,13 @@ export default function Director() {
               <label className={btn + ' block text-xs cursor-pointer'}>{state?.ingredients?.sheet_ready ? 'Полный референсный лист готов · заменить' : 'Загрузить полный референсный лист'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={busy} onChange={e => { upload('ingredients', e.target.files?.[0]); e.target.value = '' }} /></label>
               <p className="text-xs text-text-secondary">Наш формат: Сергей сверху слева, Валера сверху справа; примерно нижние 55% — пустая студия и реквизит. Для одиночной сцены второй герой исключается из листа. Полный лист в Ingredients заменяет привязку к стартовому кадру FLUX.</p>
               <a className="text-xs text-accent break-all" href="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients" target="_blank" rel="noreferrer">Модель Ingredients и условия доступа</a>
+              <div className="border-t border-border-subtle pt-3 space-y-2">
+                <p className="text-sm font-semibold">Быстрый тест Ingredients</p>
+                <p className="text-xs text-text-secondary">Одна сцена, 5 секунд генерации или чуть больше по длительности речи. Без Gemma-плана и FLUX.</p>
+                {(['sergey','valera'] as const).map(speaker => <button key={speaker} className={mainBtn + ' w-full text-xs'} disabled={busy || !state?.ingredients?.installed || !state?.ingredients?.sheet_ready || !state?.ingredients?.references_ready || !registry?.characters[speaker]?.voice_ready} onClick={() => { setIngredients(true); void act(() => request('/ingredients-pilot', 'POST', {speaker, quality:false})) }}>
+                    Тест · {speaker === 'sergey' ? 'Сергей' : 'Валера'}
+                  </button>)}
+              </div>
               <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={quality} disabled={busy} onChange={e => setQuality(e.target.checked)} /> Проверить сцены через Gemma (CPU)</label>
               <p className="text-xs text-text-muted">Выбранный режим применяется к следующему рендеру или пересъёмке. Проверка отмечает дефекты для просмотра, но не гарантирует идеальное сходство.</p>
             </section>

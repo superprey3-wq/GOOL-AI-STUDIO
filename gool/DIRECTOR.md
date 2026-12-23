@@ -130,3 +130,12 @@ are unchanged. A retake can use the newly uploaded master without changing the
 original release. Ingredients is padded to at least 5 seconds (121 frames) and
 the final clip is trimmed back to the original speech length; actual W4A8 and
 lip sync still require validation on the laptop.
+
+### Quick Ingredients pilot
+
+The **Тест · Сергей** and **Тест · Валера** buttons start a deterministic
+one-shot dialogue test without the Gemma planner or FLUX storyboard. They
+require the model, complete master sheet, and approved references and chosen
+voice. Each attempt saves a separate release. The image shown in that
+test's storyboard slot is the approved source image, not a FLUX prediction;
+the actual LTX animation is conditioned by the master sheet.

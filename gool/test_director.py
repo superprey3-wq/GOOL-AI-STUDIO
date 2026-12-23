@@ -462,3 +462,46 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(g["gool_ic_combined"]["inputs"]["audio_latent"], ["audio",0])
         with self.assertRaisesRegex(ValueError, "121"):
             c.ingredients_graph(base, shot, "sheet.png", 4, 42, master_panels=desc)
+
+    def test_pilot_bypasses_planner_and_flux(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.backend.routes import director as route
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            app = FastAPI()
+            app.include_router(route.router)
+            for key in ("studio", "sergey", "valera", "ingredients"):
+                d.save_image(root, key, png("green"))
+            audio, transcript = d.voice_paths(root, "sergey")
+            audio.parent.mkdir(parents=True, exist_ok=True)
+            wav(audio)
+            transcript.write_text("Test", encoding="utf-8")
+            headers = {"x-gool-studio": "director"}
+            def fake_render(root, episode, out, update, **kwargs):
+                self.assertEqual(len(episode["scenes"]), 1)
+                self.assertEqual(episode["target_seconds"], 5)
+                self.assertEqual(episode["scenes"][0]["reference"], "sergey")
+                self.assertTrue(kwargs["ingredients"])
+                self.assertTrue(kwargs["frames"][0].exists())
+            with (patch.object(route, "ROOT", root),
+                  patch.object(route.studio, "job", {"status": "idle", "log": [], "id": None}),
+                  patch.object(route, "busy"),
+                  patch.object(d.continuity, "model_status", return_value={"installed": True, "references_ready": True, "sheet_ready": True}),
+                  patch.object(d, "plan") as planner,
+                  patch.object(d, "storyboard") as storyboard,
+                  patch.object(d, "render", side_effect=fake_render) as render,
+                  TestClient(app) as client):
+                response = client.post("/director/ingredients-pilot", headers=headers, json={"speaker":"sergey"})
+                self.assertEqual(response.status_code, 200, response.text)
+                ident = response.json()["id"]
+                for _ in range(100):
+                    data = client.get("/director/jobs/" + ident, headers=headers).json()
+                    if data["status"] in ("done", "error"):
+                        break
+                    time.sleep(.02)
+                self.assertEqual(data["status"], "done", data.get("error"))
+                self.assertTrue(data["pilot"])
+                planner.assert_not_called()
+                storyboard.assert_not_called()
+                render.assert_called_once()
