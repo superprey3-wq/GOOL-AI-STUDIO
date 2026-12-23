@@ -78,7 +78,7 @@ def registry(root):
 
 
 def save_image(root, key, data):
-    if key not in (*CAST, "studio") or not data or len(data) > 20 * 1024**2:
+    if key not in (*CAST, "studio", "ingredients") or not data or len(data) > 20 * 1024**2:
         raise ValueError("Некорректный референс")
     save_png(assets(root) / (key + ".png"), data)
 
@@ -466,13 +466,22 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
         src = ref_source / (key + ".png")
         if src.is_file():
             shutil.copyfile(src, refs_snapshot / src.name)
+    # A new master may intentionally be applied to a retake of an old release.
+    # Preserve the old character and set files; snapshot the chosen master.
+    master_src = assets(root) / continuity.MASTER_SHEET
+    if not master_src.is_file():
+        master_src = ref_source / continuity.MASTER_SHEET
+    master = refs_snapshot / continuity.MASTER_SHEET
+    if ingredients and master_src.is_file():
+        shutil.copyfile(master_src, master)
     if ingredients:
         status = continuity.model_status(root)
         if not status["installed"] or not all((refs_snapshot / (key + ".png")).is_file() for key in CAST):
             raise ValueError("Ingredients: нужен адаптер 1,31 ГБ и отдельные референсы обоих героев. Ничего не скачано.")
         # Validate graph topology before TTS or rendering.
         first = ltx_graph(template, episode["scenes"][0], "frame.png", "voice.wav", 5, "video/test")
-        continuity.ingredients_graph(first, episode["scenes"][0], "sheet.png", 5, 0)
+        continuity.ingredients_graph(first, episode["scenes"][0], "sheet.png", 5, 0,
+                                     master_panels=continuity.master_description(episode["scenes"][0]) if master.is_file() else None)
     if frames is not None:
         if len(frames) != len(episode["scenes"]) or not all(f.is_file() for f in frames):
             raise ValueError("В раскадровке отсутствуют кадры.")
@@ -577,6 +586,8 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                 pct = 45 + round(48 * (i - 1) / n)
                 tick("ltx", pct, f"LTX 2.5: сцена {i}/{n}, {duration:.1f} сек.")
                 seconds = render_seconds(duration, tail=0)
+                if ingredients:
+                    seconds = max(5, seconds)  # 121-frame guide bucket; trim final to speech.
                 final_length = math.ceil(duration * FPS) / FPS
                 image = stage_file(out / f"{i:02}-frame.png", f"{i:02}.png")
                 speech = out / f"{i:02}-speech.wav"
@@ -587,9 +598,9 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                 seed = int.from_bytes(os.urandom(6), "big")
                 if ingredients:
                     sheet = out / f"{i:02}-cast.png"
-                    continuity.reference_sheet(shot, refs_snapshot, sheet)
+                    panels = continuity.reference_sheet(shot, refs_snapshot, sheet)
                     staged_sheet = stage_file(sheet, f"{i:02}-cast.png")
-                    graph = continuity.ingredients_graph(graph, shot, staged_sheet.name, seconds, seed)
+                    graph = continuity.ingredients_graph(graph, shot, staged_sheet.name, seconds, seed, master_panels=panels)
                     continuity.check_nodes(graph, info)
                 elif reuse is not None:
                     for node in graph.values():
@@ -616,7 +627,7 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                     continue
                 tick("quality", 94, f"Gemma: проверка внешности и студии · {i}/{n}")
                 report[str(i)] = continuity.inspect_clip(exe, out / f"{i:02}.mp4", duration, shot,
-                                                          refs_snapshot, out / f"{i:02}-frame.png", local_http, preview.ff)
+                                                          refs_snapshot, (out / f"{i:02}-cast.png" if ingredients and master.is_file() and (out / f"{i:02}-cast.png").is_file() else out / f"{i:02}-frame.png"), local_http, preview.ff)
                 json_write(out / "quality.json", report)
                 if report[str(i)]["status"] == "unavailable":
                     for j in range(i + 1, n + 1):

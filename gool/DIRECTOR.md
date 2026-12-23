@@ -113,3 +113,20 @@ dev weights have non-commercial licensing; consider this before monetization.
 Implementation follows the documented IC-LoRA Ingredients single-stage pattern
 (Lightricks example workflow and MIT OpenField Cast graph), adapted to GOOL's
 existing audio workflow rather than using a silent or generated-audio graph.
+
+### Full GOOL Ingredients reference sheet
+
+Upload the composite using **Загрузить полный референсный лист** in the
+Ingredients section. Keep the existing approved studio and individual reference
+pictures unchanged. The master has Sergey on the upper left and Valera on the
+upper right (upper ~45% of the image); the lower row contains the empty studio
+and props. Single-host shots use only that host's upper panel plus the bottom row.
+The complete sheet is saved locally as `assets/director/ingredients.png`.
+The actual guide is resized to 768×448 on black, saved with the release, and
+repeated through the generation. With the full master, the independent official
+guide-only pattern replaces the potentially inconsistent FLUX starting-frame
+conditioning. The guide is never rendered as the opening frame. Other modes
+are unchanged. A retake can use the newly uploaded master without changing the
+original release. Ingredients is padded to at least 5 seconds (121 frames) and
+the final clip is trimmed back to the original speech length; actual W4A8 and
+lip sync still require validation on the laptop.

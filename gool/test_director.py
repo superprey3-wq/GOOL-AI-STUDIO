@@ -412,3 +412,53 @@ class ContinuityTests(unittest.TestCase):
                 raise OSError("offline")
             self.assertEqual(c.inspect_clip("fake", clip, 5, sample()["scenes"][0],
                                            out, out / "frame.png", unavailable, ff)["status"], "unavailable")
+
+    def test_master_sheet_layout_and_upload(self):
+        from gool import continuity as c
+        from PIL import Image, ImageDraw
+        from io import BytesIO
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Canonical two-row layout, with different colors so exclusion is testable.
+            src = Image.new("RGB", (768,448), "black")
+            draw = ImageDraw.Draw(src)
+            draw.rectangle((0,0,383,199), fill="red")
+            draw.rectangle((384,0,767,199), fill="blue")
+            draw.rectangle((0,201,450,447), fill="green")
+            draw.rectangle((451,201,767,447), fill="yellow")
+            data = BytesIO()
+            src.save(data, format="PNG")
+            d.save_image(root, "ingredients", data.getvalue())
+            self.assertTrue(c.model_status(root)["sheet_ready"])
+            shot = sample()["scenes"][0]
+            target = root / "guide.png"
+            self.assertIn("Top right: Valera", c.reference_sheet(shot, d.assets(root), target))
+            with Image.open(target) as im:
+                self.assertEqual(im.size, (768,448))
+                self.assertEqual(im.getpixel((550,100)), (0,0,255))
+            shot.update(frame="Solo close-up of Sergey", camera="Static camera", reference="sergey")
+            desc = c.reference_sheet(shot, d.assets(root), target)
+            self.assertIn("same Sergey", desc)
+            self.assertNotIn("Valera", desc)
+            with Image.open(target) as im:
+                self.assertNotIn((0,0,255), set(im.getdata()))
+                self.assertIn((0,128,0), set(im.getdata()))
+
+    def test_master_graph_guide_only_and_min_frames(self):
+        from gool import continuity as c
+        shot = sample()["scenes"][0]
+        base = d.ltx_graph(p.graph_template(test_graph()), shot, "frame.png", "voice.wav", 5, "video/test")
+        for idx, kind, field in ((0, "UNETLoader", "unet_name"), (1, "CLIPLoader", "clip_name"), (2, "VAELoader", "vae_name")):
+            base["loader"+str(idx)] = {"class_type": kind, "inputs": {field: Path(d.FILES[idx][1]).name}}
+        base["audio"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["398:421", 0]}}
+        base["concat"] = {"class_type": "LTXVConcatAVLatent", "inputs": {"audio_latent": ["audio", 0]}}
+        desc = c.master_description(shot)
+        g = c.ingredients_graph(base, shot, "sheet.png", 5, 42, master_panels=desc)
+        self.assertNotIn("gool_ic_first", g)
+        self.assertNotIn("395", g)
+        self.assertEqual(g["gool_ic_guide"]["inputs"]["latent"], ["gool_ic_latent",0])
+        self.assertEqual(g["gool_ic_hold"]["inputs"]["amount"], 121)
+        self.assertIn("Bottom left: empty Christmas astronomy studio", g["gool_ic_pos"]["inputs"]["text"])
+        self.assertEqual(g["gool_ic_combined"]["inputs"]["audio_latent"], ["audio",0])
+        with self.assertRaisesRegex(ValueError, "121"):
+            c.ingredients_graph(base, shot, "sheet.png", 4, 42, master_panels=desc)

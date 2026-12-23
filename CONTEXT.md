@@ -367,3 +367,9 @@
 - **Safety/limitations:** No automatic model installs or file deletion. Existing
   audio graph stays default. Experimental W4A8/IC-LoRA requires local node,
   CUDA, image-quality and lip-sync verification; automated tests mock inference.
+
+- **2026-12-23 — GOOL Ingredients master sheet:** optional local two-row reference
+  sheet upload; automatic single-host cropping, guide-only graph for the full
+  sheet, prompt layout description, minimum 121-frame generation padded with
+  silence and trimmed to speech. Existing refs, clips and Stable mode unchanged.
+  Local assets are not committed; real GPU compatibility remains unverified.

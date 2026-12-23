@@ -12,7 +12,7 @@ type Scene = { speaker: string; text: string; frame: string; action: string; cam
 type Plan = { title: string; target_seconds: number; scenes: Scene[] }
 type Quality = { status: string; reason: string }
 type Job = { ingredients?: boolean; risks?: string[][]; quality?: Record<string, Quality>; frames?: (string | null)[]; invalid_plan?: boolean; id: string; status: string; stage: string; progress: number; message: string; log: string[]; plan: Plan | null; error: string | null }
-type State = { ingredients?: { installed: boolean; references_ready: boolean; filename: string; download_gb: number }; board_mode?: string | null; registry: Registry; job: Job | null }
+type State = { ingredients?: { installed: boolean; references_ready: boolean; sheet_ready?: boolean; filename: string; download_gb: number }; board_mode?: string | null; registry: Registry; job: Job | null }
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'x-gool-studio': 'director' }
   if (body !== undefined) headers['Content-Type'] = body instanceof Blob ? 'application/octet-stream' : 'application/json'
@@ -238,6 +238,8 @@ export default function Director() {
               </label>
               <p className="text-xs text-text-secondary">{state?.ingredients?.installed ? 'Адаптер найден. Совместимость проверяется при запуске.' : 'Ingredients: требуется 1,31 ГБ весов (скачивание только вручную).'}
                 {' '}{state?.ingredients?.references_ready ? 'Все референсы готовы.' : 'Нужны отдельные кадры Сергея и Валеры.'}</p>
+              <label className={btn + ' block text-xs cursor-pointer'}>{state?.ingredients?.sheet_ready ? 'Полный референсный лист готов · заменить' : 'Загрузить полный референсный лист'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={busy} onChange={e => { upload('ingredients', e.target.files?.[0]); e.target.value = '' }} /></label>
+              <p className="text-xs text-text-secondary">Наш формат: Сергей сверху слева, Валера сверху справа; примерно нижние 55% — пустая студия и реквизит. Для одиночной сцены второй герой исключается из листа. Полный лист в Ingredients заменяет привязку к стартовому кадру FLUX.</p>
               <a className="text-xs text-accent break-all" href="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients" target="_blank" rel="noreferrer">Модель Ingredients и условия доступа</a>
               <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={quality} disabled={busy} onChange={e => setQuality(e.target.checked)} /> Проверить сцены через Gemma (CPU)</label>
               <p className="text-xs text-text-muted">Выбранный режим применяется к следующему рендеру или пересъёмке. Проверка отмечает дефекты для просмотра, но не гарантирует идеальное сходство.</p>
