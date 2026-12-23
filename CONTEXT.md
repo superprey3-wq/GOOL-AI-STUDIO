@@ -376,3 +376,10 @@
 - **2026-12-23 — fast Ingredients pilot:** one-scene deterministic API and UI
   bypass the LLM planner and FLUX, preserving the approved master and original
   episodes. Output still uses local Qwen, the Ingredients graph and FFmpeg.
+
+- **2026-12-23 — controlled quality pilot:** user reported soft detail and
+  loss of original cartoon styling in the first guide-only clip. Added
+  anchored Ingredients, existing Stable, and guide-only comparison on the
+  same approved character reference. Pilot-only fixed seed and native-size
+  CRF 16 export; regular releases remain unchanged. Actual visual quality
+  and GPU compatibility of combined guide/anchor need laptop verification.

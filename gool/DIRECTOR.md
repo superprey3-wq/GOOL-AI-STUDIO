@@ -131,11 +131,22 @@ original release. Ingredients is padded to at least 5 seconds (121 frames) and
 the final clip is trimmed back to the original speech length; actual W4A8 and
 lip sync still require validation on the laptop.
 
-### Quick Ingredients pilot
+### Quick quality comparison
 
-The **Тест · Сергей** and **Тест · Валера** buttons start a deterministic
-one-shot dialogue test without the Gemma planner or FLUX storyboard. They
-require the model, complete master sheet, and approved references and chosen
-voice. Each attempt saves a separate release. The image shown in that
-test's storyboard slot is the approved source image, not a FLUX prediction;
-the actual LTX animation is conditioned by the master sheet.
+The **Тест · Сергей** and **Тест · Валера** buttons start a fixed one-shot
+dialogue test without Gemma planning or FLUX. Choose the test engine:
+- **Ingredients + исходный кадр** (default): use the exact approved individual
+  reference as the initial image, with strength 1.0, plus the master cast guide.
+- **Stable LTX · исходный кадр**: the existing audio-driven LTX graph, anchored
+  to the same individual image, without Ingredients.
+- **Ingredients · только лист**: the previous master-only experiment.
+
+All modes use the selected voice, original image preview, a minimum 5-second
+generation bucket, a fixed video seed, and no camera moves. Qwen synthesis
+can still vary. Test exports preserve the engine's native dimensions and
+use CRF 16 instead of resizing to the production 768×448. Each attempt has
+its own release; save the MP4 before switching modes. Stable does not need
+the Ingredients adapter. No new weights are downloaded. The combination of
+an exact image anchor with the reference guide is experimental; judge it
+against Stable on the real hardware before enabling it for full episodes.
+Production and retakes retain the existing graph and dimensions.

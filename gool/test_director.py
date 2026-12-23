@@ -456,6 +456,11 @@ class ContinuityTests(unittest.TestCase):
         g = c.ingredients_graph(base, shot, "sheet.png", 5, 42, master_panels=desc)
         self.assertNotIn("gool_ic_first", g)
         self.assertNotIn("395", g)
+        anchored = c.ingredients_graph(base, shot, "sheet.png", 5, 42, master_panels=desc, approved_anchor=True)
+        self.assertEqual(anchored["395"]["inputs"]["image"], "frame.png")
+        self.assertEqual(anchored["gool_ic_first"]["inputs"]["strength"], 1.0)
+        self.assertEqual(anchored["gool_ic_guide"]["inputs"]["latent"], ["gool_ic_first", 0])
+        self.assertEqual(anchored["gool_ic_combined"]["inputs"]["audio_latent"], ["audio", 0])
         self.assertEqual(g["gool_ic_guide"]["inputs"]["latent"], ["gool_ic_latent",0])
         self.assertEqual(g["gool_ic_hold"]["inputs"]["amount"], 121)
         self.assertIn("Bottom left: empty Christmas astronomy studio", g["gool_ic_pos"]["inputs"]["text"])
@@ -478,12 +483,15 @@ class ContinuityTests(unittest.TestCase):
             wav(audio)
             transcript.write_text("Test", encoding="utf-8")
             headers = {"x-gool-studio": "director"}
+            seen = []
             def fake_render(root, episode, out, update, **kwargs):
                 self.assertEqual(len(episode["scenes"]), 1)
                 self.assertEqual(episode["target_seconds"], 5)
                 self.assertEqual(episode["scenes"][0]["reference"], "sergey")
-                self.assertTrue(kwargs["ingredients"])
+                seen.append(kwargs["pilot_mode"])
+                self.assertEqual(kwargs["ingredients"], kwargs["pilot_mode"] != "stable")
                 self.assertTrue(kwargs["frames"][0].exists())
+                self.assertEqual(kwargs["frames"][0].read_bytes(), (d.assets(root) / "sergey.png").read_bytes())
             with (patch.object(route, "ROOT", root),
                   patch.object(route.studio, "job", {"status": "idle", "log": [], "id": None}),
                   patch.object(route, "busy"),
@@ -492,16 +500,24 @@ class ContinuityTests(unittest.TestCase):
                   patch.object(d, "storyboard") as storyboard,
                   patch.object(d, "render", side_effect=fake_render) as render,
                   TestClient(app) as client):
-                response = client.post("/director/ingredients-pilot", headers=headers, json={"speaker":"sergey"})
-                self.assertEqual(response.status_code, 200, response.text)
-                ident = response.json()["id"]
-                for _ in range(100):
-                    data = client.get("/director/jobs/" + ident, headers=headers).json()
-                    if data["status"] in ("done", "error"):
-                        break
-                    time.sleep(.02)
-                self.assertEqual(data["status"], "done", data.get("error"))
-                self.assertTrue(data["pilot"])
+                for mode in ("anchor", "guide", "stable"):
+                    payload = {"speaker": "sergey"}
+                    if mode != "anchor":  # default must be anchor
+                        payload["mode"] = mode
+                    response = client.post("/director/ingredients-pilot", headers=headers, json=payload)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    ident = response.json()["id"]
+                    for _ in range(100):
+                        data = client.get("/director/jobs/" + ident, headers=headers).json()
+                        if data["status"] in ("done", "error"):
+                            break
+                        time.sleep(.02)
+                    self.assertEqual(data["status"], "done", data.get("error"))
+                    self.assertTrue(data["pilot"])
+                    self.assertEqual(data["pilot_mode"], mode)
+                    self.assertEqual(data["ingredients"], mode != "stable")
+                self.assertEqual(client.post("/director/ingredients-pilot", headers=headers, json={"mode": "bad"}).status_code, 400)
                 planner.assert_not_called()
                 storyboard.assert_not_called()
-                render.assert_called_once()
+                self.assertEqual(seen, ["anchor", "guide", "stable"])
+                self.assertEqual(render.call_count, 3)

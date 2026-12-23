@@ -197,33 +197,40 @@ def ingredients_pilot(request: Request, payload: dict = Body(...)):
     speaker = payload.get("speaker", "sergey")
     if speaker not in ("sergey", "valera"):
         raise HTTPException(400, "Выбери Сергея или Валеру")
+    mode = payload.get("mode", "anchor")
+    if mode not in ("anchor", "guide", "stable"):
+        raise HTTPException(400, "Неизвестный режим теста")
     model = engine.continuity.model_status(ROOT)
-    if not (model["installed"] and model["references_ready"] and model["sheet_ready"]):
+    if mode != "stable" and not (model["installed"] and model["references_ready"] and model["sheet_ready"]):
         raise HTTPException(409, "Нужны Ingredients, исходные референсы и полный лист")
-    if not engine.registry(ROOT)["characters"][speaker]["voice_ready"]:
+    registry = engine.registry(ROOT)
+    if not registry["studio_ready"] or not registry["characters"][speaker]["image_ready"]:
+        raise HTTPException(409, "Нужны утверждённые кадры студии и выбранного героя")
+    if not registry["characters"][speaker]["voice_ready"]:
         raise HTTPException(409, "Сначала добавь голос выбранного героя")
     text = ("Друзья, всем привет! Добро пожаловать на Звёзды с Сергеем!"
             if speaker == "sergey" else "Всем привет! А где мои новогодние мандарины?")
     name = "Sergey" if speaker == "sergey" else "Valera"
+    label = {"anchor": "Ingredients + исходный кадр", "guide": "Ingredients · только лист", "stable": "Stable LTX"}[mode]
     shot = {"speaker": speaker, "reference": speaker, "text": text,
-            "frame": f"Solo medium shot of {name} standing beside the Christmas tree in the approved astronomy studio. Only this host is visible.",
-            "action": f"{name} smiles, looks into the camera and gives a small friendly wave while speaking.",
-            "camera": "Static eye level medium shot, no camera motion"}
-    plan = engine.validate_plan({"title": "Ingredients · тест " + engine.CAST[speaker]["name"], "scenes": [shot]}, 5)
+            "frame": f"Solo shot of {name} in the approved Christmas astronomy studio. Match the exact original polished stylized 3D cartoon character and framing, not a live-action actor. Only this host is visible.",
+            "action": f"{name} smiles, blinks and speaks with subtle natural gestures. Preserve hair, face, outfit, fur and proportions exactly.",
+            "camera": "Static camera, no zoom, no cuts"}
+    plan = engine.validate_plan({"title": label + " · " + engine.CAST[speaker]["name"], "scenes": [shot]}, 5)
     ident = uuid.uuid4().hex
     data = {"id": ident, "status": "rendering", "stage": "preflight", "progress": 0,
             "message": "Тест постоянства: " + engine.CAST[speaker]["name"] + ". Одна сцена без Gemma и FLUX.",
-            "log": [], "plan": plan, "error": None, "ingredients": True,
-            "check_quality": payload.get("quality", False) is True, "frames": [ident], "pilot": True}
+            "log": [], "plan": plan, "error": None, "ingredients": mode != "stable",
+            "check_quality": payload.get("quality", False) is True, "frames": [ident], "pilot": True, "pilot_mode": mode}
     def worker(update):
-        update("preflight", 1, "Тест: пропускаю Gemma-планировщик и FLUX. Анимация из полного листа.")
-        # Preview only: in the master-sheet path this stored image is never
-        # used as initial conditioning, but keeps the existing UI/API intact.
+        update("preflight", 1, "Тест: " + label + ". Без Gemma и FLUX, экспорт в исходном разрешении движка.")
+        # The exact approved individual image is the opening anchor for stable
+        # and anchor mode. Guide-only keeps it solely for comparison.
         source = engine.assets(ROOT) / (speaker + ".png")
         engine.save_png(folder(ident) / "board-01.png", source.read_bytes())
         engine.render(ROOT, plan, folder(ident), update,
                       frames=[folder(ident) / "board-01.png"],
-                      ingredients=True, quality=data["check_quality"])
+                      ingredients=mode != "stable", quality=data["check_quality"], pilot_mode=mode)
         data.update(status="done", progress=100, stage="done")
     return launch(data, worker)
 

@@ -32,6 +32,7 @@ export default function Director() {
   const [seconds, setSeconds] = useState(30)
   const [automatic, setAutomatic] = useState(false)
   const [ingredients, setIngredients] = useState(false)
+  const [pilotMode, setPilotMode] = useState<'anchor' | 'guide' | 'stable'>('anchor')
   const [quality, setQuality] = useState(true)
   const [transcript, setTranscript] = useState('')
   const [voice, setVoice] = useState<File | null>(null)
@@ -242,9 +243,16 @@ export default function Director() {
               <p className="text-xs text-text-secondary">Наш формат: Сергей сверху слева, Валера сверху справа; примерно нижние 55% — пустая студия и реквизит. Для одиночной сцены второй герой исключается из листа. Полный лист в Ingredients заменяет привязку к стартовому кадру FLUX.</p>
               <a className="text-xs text-accent break-all" href="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients" target="_blank" rel="noreferrer">Модель Ingredients и условия доступа</a>
               <div className="border-t border-border-subtle pt-3 space-y-2">
-                <p className="text-sm font-semibold">Быстрый тест Ingredients</p>
-                <p className="text-xs text-text-secondary">Одна сцена, 5 секунд генерации или чуть больше по длительности речи. Без Gemma-плана и FLUX.</p>
-                {(['sergey','valera'] as const).map(speaker => <button key={speaker} className={mainBtn + ' w-full text-xs'} disabled={busy || !state?.ingredients?.installed || !state?.ingredients?.sheet_ready || !state?.ingredients?.references_ready || !registry?.characters[speaker]?.voice_ready} onClick={() => { setIngredients(true); void act(() => request('/ingredients-pilot', 'POST', {speaker, quality:false})) }}>
+                <p className="text-sm font-semibold">Сравнение качества · 5 секунд</p>
+                <label className="block text-xs">Движок теста
+                  <select className="w-full bg-bg-muted rounded p-2 mt-1" disabled={busy} value={pilotMode} onChange={e => setPilotMode(e.target.value as typeof pilotMode)}>
+                    <option value="anchor">Ingredients + исходный кадр (новый)</option>
+                    <option value="stable">Stable LTX · исходный кадр</option>
+                    <option value="guide">Ingredients · только лист (прежний)</option>
+                  </select>
+                </label>
+                <p className="text-xs text-text-secondary">Без Gemma и FLUX. Исходный кадр не перерисовывается; сохраняется разрешение движка. Сравни один и тот же голос и герой в двух режимах.</p>
+                {(['sergey','valera'] as const).map(speaker => <button key={speaker} className={mainBtn + ' w-full text-xs'} disabled={busy || !registry?.studio_ready || !registry?.characters[speaker]?.image_ready || !registry?.characters[speaker]?.voice_ready || (pilotMode !== 'stable' && (!state?.ingredients?.installed || !state?.ingredients?.sheet_ready || !state?.ingredients?.references_ready))} onClick={() => { void act(() => request('/ingredients-pilot', 'POST', {speaker, quality:false, mode:pilotMode})) }}>
                     Тест · {speaker === 'sergey' ? 'Сергей' : 'Валера'}
                   </button>)}
               </div>

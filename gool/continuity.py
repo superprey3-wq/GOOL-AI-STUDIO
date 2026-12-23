@@ -146,7 +146,7 @@ def inspect_clip(exe, clip, seconds, shot, refs, first_frame, http, ff):
         return {"status": "unavailable", "reason": f"Проверка недоступна: {str(exc)[:240]}"}
 
 
-def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None):
+def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None, approved_anchor=False):
     """Experimental single-pass IC-LoRA with the existing audio conditioning.
 
     The known audio-driven latent subtree and working loaders are reused, never
@@ -195,7 +195,8 @@ def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None):
     clip = loader(Path(FILES[1][1]).name, "CLIPLoader")
     vae = loader(Path(FILES[2][1]).name, "VAELoader")
     keep = set()
-    for v in (model, clip, vae, audio) + (() if master_panels else (["395", 0],)):
+    use_opening = approved_anchor or not master_panels
+    for v in (model, clip, vae, audio) + ((["395", 0],) if use_opening else ()):
         keep.update(links(v[0]))
     g = {k: deepcopy(base[k]) for k in keep}
     # Independent graph following the published LTX IC-LoRA single-stage flow.
@@ -219,9 +220,10 @@ def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None):
     sheet_img = add("sheet", "LoadImage", image=sheet)
     held = add("hold", "RepeatImageBatch", image=sheet_img, amount=frames)
     empty = add("latent", "EmptyLTXVLatentVideo", width=768, height=448, length=frames, batch_size=1)
-    # Full master mode follows the official guide-only pattern: the sheet is
-    # never the opening frame, and an inconsistent FLUX frame cannot override it.
-    first = empty if master_panels else add("first", "LTXVImgToVideoInplace", vae=vae, image=["395", 0], latent=empty, strength=.85, bypass=False)
+    # Only the dedicated pilot may explicitly anchor to the approved source
+    # together with the master. Never silently anchor a generated FLUX frame.
+    first = (add("first", "LTXVImgToVideoInplace", vae=vae, image=["395", 0], latent=empty,
+                 strength=1.0 if approved_anchor else .85, bypass=False) if use_opening else empty)
     guide = add("guide", "LTXAddVideoICLoRAGuide", positive=cond, negative=[cond[0], 1], vae=vae,
                 latent=first, image=held, frame_idx=0, strength=1.0, latent_downscale_factor=[ic[0], 1],
                 crop="disabled", use_tiled_encode=False, tile_size=256, tile_overlap=64)

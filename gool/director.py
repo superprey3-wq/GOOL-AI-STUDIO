@@ -455,8 +455,13 @@ def storyboard(root, episode, out, indices, update, publish, redraw=False):
         free(8189)
 
 
-def render(root, episode, out, update, frames=None, *, quality=False, ingredients=False, reuse=None, retry_index=None):
+def render(root, episode, out, update, frames=None, *, quality=False, ingredients=False, reuse=None, retry_index=None, pilot_mode=None):
     episode = validate_plan(episode, episode["target_seconds"])
+    if pilot_mode is not None:
+        if pilot_mode not in ("anchor", "guide", "stable") or reuse is not None or len(episode["scenes"]) != 1 or frames is None or len(frames) != 1:
+            raise ValueError("Тест качества: нужен один утверждённый кадр без пересъёмки.")
+        if ingredients != (pilot_mode != "stable"):
+            raise ValueError("Тест качества: несовместимый движок.")
     comfy, template, voice_python, exe = preflight(root, episode)
     use_flux = kontext_available(comfy)
     refs_snapshot = out / "references"
@@ -481,7 +486,8 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
         # Validate graph topology before TTS or rendering.
         first = ltx_graph(template, episode["scenes"][0], "frame.png", "voice.wav", 5, "video/test")
         continuity.ingredients_graph(first, episode["scenes"][0], "sheet.png", 5, 0,
-                                     master_panels=continuity.master_description(episode["scenes"][0]) if master.is_file() else None)
+                                     master_panels=continuity.master_description(episode["scenes"][0]) if master.is_file() else None,
+                                     approved_anchor=pilot_mode == "anchor")
     if frames is not None:
         if len(frames) != len(episode["scenes"]) or not all(f.is_file() for f in frames):
             raise ValueError("В раскадровке отсутствуют кадры.")
@@ -586,8 +592,8 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                 pct = 45 + round(48 * (i - 1) / n)
                 tick("ltx", pct, f"LTX 2.5: сцена {i}/{n}, {duration:.1f} сек.")
                 seconds = render_seconds(duration, tail=0)
-                if ingredients:
-                    seconds = max(5, seconds)  # 121-frame guide bucket; trim final to speech.
+                if ingredients or pilot_mode:
+                    seconds = max(5, seconds)  # Same minimum for both comparison engines.
                 final_length = math.ceil(duration * FPS) / FPS
                 image = stage_file(out / f"{i:02}-frame.png", f"{i:02}.png")
                 speech = out / f"{i:02}-speech.wav"
@@ -595,14 +601,15 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                 staging.append(padded)
                 preview.ff(exe, "-i", speech, "-af", "apad", "-t", seconds, "-ar", 24000, "-ac", 1, padded)
                 graph = ltx_graph(template, shot, image.name, padded.name, seconds, f"video/{out.name}_{i:02}")
-                seed = int.from_bytes(os.urandom(6), "big")
+                seed = 12001 if pilot_mode else int.from_bytes(os.urandom(6), "big")
                 if ingredients:
                     sheet = out / f"{i:02}-cast.png"
                     panels = continuity.reference_sheet(shot, refs_snapshot, sheet)
                     staged_sheet = stage_file(sheet, f"{i:02}-cast.png")
-                    graph = continuity.ingredients_graph(graph, shot, staged_sheet.name, seconds, seed, master_panels=panels)
+                    graph = continuity.ingredients_graph(graph, shot, staged_sheet.name, seconds, seed, master_panels=panels,
+                                                         approved_anchor=pilot_mode == "anchor")
                     continuity.check_nodes(graph, info)
-                elif reuse is not None:
+                elif reuse is not None or pilot_mode:
                     for node in graph.values():
                         if node["class_type"] == "RandomNoise" and "noise_seed" in node["inputs"]:
                             node["inputs"]["noise_seed"] = seed
@@ -613,10 +620,13 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                 item = submit(graph, out, f"ltx-{i:02}", lambda m: tick("ltx", pct, m))
                 src = preview.output_file(comfy / "output", item)
                 clip = out / f"{i:02}.mp4"
-                preview.ff(exe, "-i", src, "-i", speech, "-map", "0:v:0", "-map", "1:a:0", "-vf",
-                           f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p",
+                # Pilot exports the engine's actual resolution; no artificial upscaling
+                # or downsampling of the Stable graph's existing refinement.
+                vf = f"setsar=1,fps={FPS},format=yuv420p" if pilot_mode else (
+                    f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p")
+                preview.ff(exe, "-i", src, "-i", speech, "-map", "0:v:0", "-map", "1:a:0", "-vf", vf,
                            "-af", "apad", "-t", f"{final_length:.8f}", "-c:v", "libx264", "-preset", "fast",
-                           "-crf", 19, "-c:a", "aac", "-ar", 48000, "-ac", 2, clip)
+                           "-crf", 16 if pilot_mode else 19, "-c:a", "aac", "-ar", 48000, "-ac", 2, clip)
             free(8189)
         if quality:
             report = {}
