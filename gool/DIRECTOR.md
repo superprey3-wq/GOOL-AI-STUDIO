@@ -150,3 +150,18 @@ the Ingredients adapter. No new weights are downloaded. The combination of
 an exact image anchor with the reference guide is experimental; judge it
 against Stable on the real hardware before enabling it for full episodes.
 Production and retakes retain the existing graph and dimensions.
+
+### Experimental two-stage detail pilot
+
+After the anchored single-stage pilot succeeds, select **Ingredients + кадр +
+детализация x2 (тест)**. This retains the exact same first stage and adds
+the installed LTX-2.5 spatial latent upscaler and a three-step refinement
+pass using the unpatched distilled transformer, cropped guide conditioning,
+and the original fixed speech latent. Modeled after the official
+[LTX-2.5 two-stage Union-Control workflow](https://github.com/Lightricks/ComfyUI-LTXVideo/blob/master/example_workflows/2.5/LTX-2.5_ICLoRA_Union_Control_Distilled.json),
+not a published Ingredients-specific two-stage workflow. Target output:
+1536×896 from 768×448. No new weights; higher memory use and longer rendering.
+Actual quality, memory fit and compatibility remain to be tested on RTX 4060
+Laptop 8 GB. Single-stage pilots and ordinary full releases are unchanged.
+The exact submitted ComfyUI graphs are also saved locally as
+`*-graph.json` in the release folder for troubleshooting.

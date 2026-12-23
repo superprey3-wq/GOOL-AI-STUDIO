@@ -32,7 +32,7 @@ export default function Director() {
   const [seconds, setSeconds] = useState(30)
   const [automatic, setAutomatic] = useState(false)
   const [ingredients, setIngredients] = useState(false)
-  const [pilotMode, setPilotMode] = useState<'anchor' | 'guide' | 'stable'>('anchor')
+  const [pilotMode, setPilotMode] = useState<'anchor' | 'guide' | 'stable' | 'refine'>('anchor')
   const [quality, setQuality] = useState(true)
   const [transcript, setTranscript] = useState('')
   const [voice, setVoice] = useState<File | null>(null)
@@ -246,12 +246,13 @@ export default function Director() {
                 <p className="text-sm font-semibold">Сравнение качества · 5 секунд</p>
                 <label className="block text-xs">Движок теста
                   <select className="w-full bg-bg-muted rounded p-2 mt-1" disabled={busy} value={pilotMode} onChange={e => setPilotMode(e.target.value as typeof pilotMode)}>
-                    <option value="anchor">Ingredients + исходный кадр (новый)</option>
+                    <option value="anchor">Ingredients + исходный кадр</option>
+                    <option value="refine">Ingredients + кадр + детализация x2 (тест)</option>
                     <option value="stable">Stable LTX · исходный кадр</option>
                     <option value="guide">Ingredients · только лист (прежний)</option>
                   </select>
                 </label>
-                <p className="text-xs text-text-secondary">Без Gemma и FLUX. Исходный кадр не перерисовывается; сохраняется разрешение движка. Сравни один и тот же голос и герой в двух режимах.</p>
+                <p className="text-xs text-text-secondary">Без Gemma и FLUX. Исходный кадр не перерисовывается; сохраняется разрешение движка. Сравни того же героя в разных режимах. Детализация x2 использует установленные веса, но требует больше времени и памяти.</p>
                 {(['sergey','valera'] as const).map(speaker => <button key={speaker} className={mainBtn + ' w-full text-xs'} disabled={busy || !registry?.studio_ready || !registry?.characters[speaker]?.image_ready || !registry?.characters[speaker]?.voice_ready || (pilotMode !== 'stable' && (!state?.ingredients?.installed || !state?.ingredients?.sheet_ready || !state?.ingredients?.references_ready))} onClick={() => { void act(() => request('/ingredients-pilot', 'POST', {speaker, quality:false, mode:pilotMode})) }}>
                     Тест · {speaker === 'sergey' ? 'Сергей' : 'Валера'}
                   </button>)}

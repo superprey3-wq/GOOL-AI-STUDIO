@@ -198,7 +198,7 @@ def ingredients_pilot(request: Request, payload: dict = Body(...)):
     if speaker not in ("sergey", "valera"):
         raise HTTPException(400, "Выбери Сергея или Валеру")
     mode = payload.get("mode", "anchor")
-    if mode not in ("anchor", "guide", "stable"):
+    if mode not in ("anchor", "guide", "stable", "refine"):
         raise HTTPException(400, "Неизвестный режим теста")
     model = engine.continuity.model_status(ROOT)
     if mode != "stable" and not (model["installed"] and model["references_ready"] and model["sheet_ready"]):
@@ -211,7 +211,7 @@ def ingredients_pilot(request: Request, payload: dict = Body(...)):
     text = ("Друзья, всем привет! Добро пожаловать на Звёзды с Сергеем!"
             if speaker == "sergey" else "Всем привет! А где мои новогодние мандарины?")
     name = "Sergey" if speaker == "sergey" else "Valera"
-    label = {"anchor": "Ingredients + исходный кадр", "guide": "Ingredients · только лист", "stable": "Stable LTX"}[mode]
+    label = {"anchor": "Ingredients + исходный кадр", "guide": "Ingredients · только лист", "stable": "Stable LTX", "refine": "Ingredients + кадр + детализация x2"}[mode]
     shot = {"speaker": speaker, "reference": speaker, "text": text,
             "frame": f"Solo shot of {name} in the approved Christmas astronomy studio. Match the exact original polished stylized 3D cartoon character and framing, not a live-action actor. Only this host is visible.",
             "action": f"{name} smiles, blinks and speaks with subtle natural gestures. Preserve hair, face, outfit, fur and proportions exactly.",

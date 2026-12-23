@@ -333,6 +333,7 @@ def comfy_session(comfy, out):
 
 def submit(graph, out, stem, emit, *, node="406", ext=".mp4", http=local_http):
     request = lambda path, data=None: http(8189, path, data)
+    json_write(out / (stem + "-graph.json"), graph)
     accepted = request("/prompt", {"prompt": graph, "client_id": out.name})
     pid = accepted["prompt_id"]
     json_write(out / (stem + "-job.json"), {"prompt_id": pid})
@@ -458,7 +459,7 @@ def storyboard(root, episode, out, indices, update, publish, redraw=False):
 def render(root, episode, out, update, frames=None, *, quality=False, ingredients=False, reuse=None, retry_index=None, pilot_mode=None):
     episode = validate_plan(episode, episode["target_seconds"])
     if pilot_mode is not None:
-        if pilot_mode not in ("anchor", "guide", "stable") or reuse is not None or len(episode["scenes"]) != 1 or frames is None or len(frames) != 1:
+        if pilot_mode not in ("anchor", "guide", "stable", "refine") or reuse is not None or len(episode["scenes"]) != 1 or frames is None or len(frames) != 1:
             raise ValueError("Тест качества: нужен один утверждённый кадр без пересъёмки.")
         if ingredients != (pilot_mode != "stable"):
             raise ValueError("Тест качества: несовместимый движок.")
@@ -487,7 +488,7 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
         first = ltx_graph(template, episode["scenes"][0], "frame.png", "voice.wav", 5, "video/test")
         continuity.ingredients_graph(first, episode["scenes"][0], "sheet.png", 5, 0,
                                      master_panels=continuity.master_description(episode["scenes"][0]) if master.is_file() else None,
-                                     approved_anchor=pilot_mode == "anchor")
+                                     approved_anchor=pilot_mode in ("anchor", "refine"), refine=pilot_mode == "refine")
     if frames is not None:
         if len(frames) != len(episode["scenes"]) or not all(f.is_file() for f in frames):
             raise ValueError("В раскадровке отсутствуют кадры.")
@@ -607,8 +608,10 @@ def render(root, episode, out, update, frames=None, *, quality=False, ingredient
                     panels = continuity.reference_sheet(shot, refs_snapshot, sheet)
                     staged_sheet = stage_file(sheet, f"{i:02}-cast.png")
                     graph = continuity.ingredients_graph(graph, shot, staged_sheet.name, seconds, seed, master_panels=panels,
-                                                         approved_anchor=pilot_mode == "anchor")
+                                                         approved_anchor=pilot_mode in ("anchor", "refine"), refine=pilot_mode == "refine")
                     continuity.check_nodes(graph, info)
+                    if pilot_mode == "refine":
+                        tick("ltx", pct, "Ingredients: 8 шагов + латентный x2 + 3 шага уточнения. Цель 1536×896.")
                 elif reuse is not None or pilot_mode:
                     for node in graph.values():
                         if node["class_type"] == "RandomNoise" and "noise_seed" in node["inputs"]:

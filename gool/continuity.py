@@ -146,8 +146,8 @@ def inspect_clip(exe, clip, seconds, shot, refs, first_frame, http, ff):
         return {"status": "unavailable", "reason": f"Проверка недоступна: {str(exc)[:240]}"}
 
 
-def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None, approved_anchor=False):
-    """Experimental single-pass IC-LoRA with the existing audio conditioning.
+def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None, approved_anchor=False, refine=False):
+    """Experimental IC-LoRA with the existing audio conditioning.
 
     The known audio-driven latent subtree and working loaders are reused, never
     replaced with an empty audio latent. Refuse an unfamiliar graph rather than
@@ -194,9 +194,12 @@ def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None, a
     model = loader(Path(FILES[0][1]).name, "UNETLoader")
     clip = loader(Path(FILES[1][1]).name, "CLIPLoader")
     vae = loader(Path(FILES[2][1]).name, "VAELoader")
+    # The second pass uses the already-installed official spatial upscaler
+    # and does not apply the IC-LoRA again to the cropped latents.
+    upscale_model = loader(Path(FILES[4][1]).name, "LatentUpscaleModelLoader") if refine else None
     keep = set()
     use_opening = approved_anchor or not master_panels
-    for v in (model, clip, vae, audio) + ((["395", 0],) if use_opening else ()):
+    for v in (model, clip, vae, audio) + ((["395", 0],) if use_opening else ()) + ((upscale_model,) if refine else ()):
         keep.update(links(v[0]))
     g = {k: deepcopy(base[k]) for k in keep}
     # Independent graph following the published LTX IC-LoRA single-stage flow.
@@ -235,7 +238,26 @@ def ingredients_graph(base, shot, sheet, seconds, seed, *, master_panels=None, a
     sampled = add("sample", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler, sigmas=sigmas, latent_image=combined)
     separated = add("separate", "LTXVSeparateAVLatent", av_latent=sampled)
     cropped = add("crop", "LTXVCropGuides", positive=guide, negative=[guide[0], 1], latent=separated)
-    decoded = add("decode", "VAEDecodeTiled", samples=[cropped[0], 2], vae=vae, tile_size=512,
+    video_latent = [cropped[0], 2]
+    if refine:
+        # Adapt the published LTX-2.5 two-stage IC-LoRA Union Control graph:
+        # first remove the guide tokens; upscale the video latent 2x; optionally
+        # reapply the approved opening image; refine with the unpatched base.
+        # Reuse the original fixed speech latent, not newly generated audio.
+        upscaled = add("upscale", "LTXVLatentUpsampler", samples=video_latent,
+                       upscale_model=upscale_model, vae=vae)
+        if use_opening:
+            upscaled = add("refine_anchor", "LTXVImgToVideoInplace", vae=vae, image=["395", 0],
+                           latent=upscaled, strength=.7, bypass=False)
+        av2 = add("refine_combined", "LTXVConcatAVLatent", video_latent=upscaled, audio_latent=audio)
+        cfg2 = add("refine_cfg", "CFGGuider", model=model, positive=cropped, negative=[cropped[0], 1], cfg=1.0)
+        sampler2 = add("refine_sampler", "KSamplerSelect", sampler_name="euler_ancestral")
+        sigmas2 = add("refine_sigmas", "ManualSigmas", sigmas="0.909375, 0.725, 0.421875, 0.0")
+        noise2 = add("refine_noise", "RandomNoise", noise_seed=42)
+        sampled2 = add("refine_sample", "SamplerCustomAdvanced", noise=noise2, guider=cfg2,
+                       sampler=sampler2, sigmas=sigmas2, latent_image=av2)
+        video_latent = add("refine_separate", "LTXVSeparateAVLatent", av_latent=sampled2)
+    decoded = add("decode", "VAEDecodeTiled", samples=video_latent, vae=vae, tile_size=512,
                   overlap=64, temporal_size=64, temporal_overlap=8)
     video = add("video", "CreateVideo", images=decoded, fps=24)
     g["406"] = {"class_type": "SaveVideo", "inputs": {"video": video, "filename_prefix": base["406"]["inputs"]["filename_prefix"], "format": "auto", "codec": "auto"}}

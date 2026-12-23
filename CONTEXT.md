@@ -383,3 +383,10 @@
   same approved character reference. Pilot-only fixed seed and native-size
   CRF 16 export; regular releases remain unchanged. Actual visual quality
   and GPU compatibility of combined guide/anchor need laptop verification.
+
+- **2026-12-23 — two-stage detail pilot:** optional Ingredients x2 refinement
+  following the official Union Control second-stage topology (base model,
+  cropped guide, original audio latent, installed upscaler, 3-step sigma schedule).
+  No downloads; native export, only in opt-in comparison pilot. Saves submitted
+  graphs locally for diagnostics. No claim that 1536×896 fits 8 GB or that
+  identity survives; requires real hardware/video comparison.

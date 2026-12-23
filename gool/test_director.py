@@ -461,6 +461,24 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(anchored["gool_ic_first"]["inputs"]["strength"], 1.0)
         self.assertEqual(anchored["gool_ic_guide"]["inputs"]["latent"], ["gool_ic_first", 0])
         self.assertEqual(anchored["gool_ic_combined"]["inputs"]["audio_latent"], ["audio", 0])
+        with self.assertRaisesRegex(ValueError, "LatentUpscaleModelLoader"):
+            c.ingredients_graph(base, shot, "sheet.png", 5, 42, master_panels=desc, approved_anchor=True, refine=True)
+        base["upmodel"] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": Path(d.FILES[4][1]).name}}
+        refined = c.ingredients_graph(base, shot, "sheet.png", 5, 42, master_panels=desc, approved_anchor=True, refine=True)
+        self.assertEqual(refined["gool_ic_upscale"]["inputs"]["samples"], ["gool_ic_crop", 2])
+        self.assertEqual(refined["gool_ic_upscale"]["inputs"]["upscale_model"], ["upmodel", 0])
+        self.assertEqual(refined["gool_ic_refine_anchor"]["inputs"]["image"], ["395", 0])
+        self.assertEqual(refined["gool_ic_refine_combined"]["inputs"]["audio_latent"], ["audio", 0])
+        self.assertEqual(refined["gool_ic_refine_cfg"]["inputs"]["model"], ["loader0", 0])
+        self.assertEqual(refined["gool_ic_refine_cfg"]["inputs"]["positive"], ["gool_ic_crop", 0])
+        self.assertEqual(refined["gool_ic_refine_sigmas"]["inputs"]["sigmas"], "0.909375, 0.725, 0.421875, 0.0")
+        self.assertEqual(refined["gool_ic_decode"]["inputs"]["samples"], ["gool_ic_refine_separate", 0])
+        self.assertNotIn("gool_ic_refine_sample", anchored)
+        for node in refined.values():
+            for value in node["inputs"].values():
+                if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str):
+                    self.assertIn(value[0], refined)
+
         self.assertEqual(g["gool_ic_guide"]["inputs"]["latent"], ["gool_ic_latent",0])
         self.assertEqual(g["gool_ic_hold"]["inputs"]["amount"], 121)
         self.assertIn("Bottom left: empty Christmas astronomy studio", g["gool_ic_pos"]["inputs"]["text"])
@@ -500,7 +518,7 @@ class ContinuityTests(unittest.TestCase):
                   patch.object(d, "storyboard") as storyboard,
                   patch.object(d, "render", side_effect=fake_render) as render,
                   TestClient(app) as client):
-                for mode in ("anchor", "guide", "stable"):
+                for mode in ("anchor", "guide", "stable", "refine"):
                     payload = {"speaker": "sergey"}
                     if mode != "anchor":  # default must be anchor
                         payload["mode"] = mode
@@ -519,5 +537,5 @@ class ContinuityTests(unittest.TestCase):
                 self.assertEqual(client.post("/director/ingredients-pilot", headers=headers, json={"mode": "bad"}).status_code, 400)
                 planner.assert_not_called()
                 storyboard.assert_not_called()
-                self.assertEqual(seen, ["anchor", "guide", "stable"])
-                self.assertEqual(render.call_count, 3)
+                self.assertEqual(seen, ["anchor", "guide", "stable", "refine"])
+                self.assertEqual(render.call_count, 4)
